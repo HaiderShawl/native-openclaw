@@ -1,0 +1,1 @@
+{"name":"@native/relay","version":"0.1.0","private":true,"type":"module","scripts":{"deploy":"wrangler deploy"},"dependencies":{"@native/shared":"*"},"devDependencies":{"esbuild":"^0.25.12","wrangler":"4.172.1","ws":"^8.23.4"}}

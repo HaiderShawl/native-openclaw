@@ -1,0 +1,19 @@
+{
+  "name": "@native/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./link": "./link.js",
+    "./phone": "./phone.js",
+    "./outbox": "./outbox.js",
+    "./tasks": "./tasks.js",
+    "./pace": "./pace.js",
+    "./links": "./links.js",
+    "./drafts": "./drafts.js"
+  },
+  "dependencies": {
+    "tweetnacl": "1.0.3"
+  }
+}

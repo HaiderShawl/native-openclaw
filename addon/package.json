@@ -1,0 +1,21 @@
+{
+  "name": "@haidershawl/native",
+  "version": "0.1.13",
+  "private": true,
+  "description": "Connects OpenClaw to the Native phone app",
+  "repository": { "type": "git", "url": "git+https://github.com/HaiderShawl/native-openclaw.git", "directory": "addon" },
+  "type": "module",
+  "files": ["dist", "openclaw.plugin.json"],
+  "scripts": {
+    "build": "esbuild index.mjs --bundle --platform=node --format=esm --target=node24 --outfile=dist/index.js --external:openclaw/* --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "test": "npm run build && node --test *.test.mjs"
+  },
+  "peerDependencies": { "openclaw": ">=2026.11.34" },
+  "peerDependenciesMeta": { "openclaw": { "optional": true } },
+  "devDependencies": { "esbuild": "^0.25.0" },
+  "openclaw": {
+    "extensions": ["./dist/index.js"],
+    "compat": { "pluginApi": ">=2026.11.34", "minGatewayVersion": "2026.11.34" },
+    "build": { "openclawVersion": "2026.12.17", "pluginSdkVersion": "2026.12.17" }
+  }
+}

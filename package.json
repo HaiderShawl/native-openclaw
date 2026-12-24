@@ -1,0 +1,14 @@
+{
+  "name": "native-openclaw",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "addon",
+    "connector",
+    "relay",
+    "shared"
+  ],
+  "scripts": {
+    "test": "npm test -w addon && node --test \"connector/*.test.mjs\" \"relay/*.test.mjs\""
+  }
+}

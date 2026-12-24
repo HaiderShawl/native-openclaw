@@ -1,0 +1,21 @@
+{
+  "id": "native-agents",
+  "name": "Native phone app",
+  "description": "Connects OpenClaw to the Native phone app",
+  "categories": ["channels"],
+  "contracts": { "tools": ["native_draft"] },
+  "activation": { "onStartup": true, "onCommands": ["native-agents"] },
+  "cliCommands": [{ "name": "native-agents", "description": "Pair and manage phones", "hasSubcommands": true }],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "relayUrl": { "type": "string", "pattern": "^wss?://[^\\s/?#@]+/?$" },
+      "phoneRelayUrl": { "type": "string", "pattern": "^wss?://[^\\s/?#@]+/?$" }
+    }
+  },
+  "uiHints": {
+    "relayUrl": { "label": "Mailbox address", "help": "Where this add-on and your phone meet. Leave empty to use Native's own." },
+    "phoneRelayUrl": { "label": "Mailbox address for phones", "help": "Only needed if phones reach the mailbox at a different address." }
+  }
+}
