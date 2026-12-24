@@ -5,7 +5,7 @@
   "description": "Connects OpenClaw to the Native phone app",
   "repository": { "type": "git", "url": "git+https://github.com/HaiderShawl/native-openclaw.git", "directory": "addon" },
   "type": "module",
-  "files": ["dist", "openclaw.plugin.json"],
+  "files": ["dist", "assets", "openclaw.plugin.json"],
   "scripts": {
     "build": "esbuild index.mjs --bundle --platform=node --format=esm --target=node24 --outfile=dist/index.js --external:openclaw/* --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
     "test": "npm run build && node --test *.test.mjs"
