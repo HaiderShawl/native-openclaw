@@ -12,8 +12,8 @@ const MAILBOX = "wss://agents-mailbox.haider-a99.workers.dev"; // where this add
 
 export default definePluginEntry({
   id: ID,
-  name: "Native phone app",
-  description: "Connects OpenClaw to the Native phone app",
+  name: "Native",
+  description: "Chat with your OpenClaw agents from your phone",
   register(api) {
     let engine = null;
     const settings = () => api.pluginConfig ?? {};

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fromApproval, fromQuestion, toCall, outcome } from "./needs.mjs";
+import { fitNeeds } from "./host.mjs";
 import { view } from "./status.mjs";
 const q = fromQuestion({ id: "q", sessionKey: "a", questions: [{ questionId: "colour", question: "Which?", options: [{ label: "Red" }, { label: "Blue" }] }], createdAtMs: 1, expiresAtMs: 900 });
 const a = fromApproval("exec", { id: "e", request: { command: "ls", sessionKey: "a" }, createdAtMs: 1, expiresAtMs: 900 });
@@ -14,6 +15,15 @@ test("answers must match the question", () => {
   assert.throws(() => toCall(q, { answers: {} }));
   assert.throws(() => toCall(q, { answers: { colour: ["Green"] } }));
   assert.throws(() => toCall(q, { answers: { colour: ["Red", "Blue"] } }));
+});
+test("a very long question is shown short and answered in OpenClaw, and updates still fit", () => {
+  const ask = (x) => fromQuestion({ id: "l", questions: [{ questionId: "k", question: "Which?", options: [{ label: "A" }, { label: "B" }], ...x }], createdAtMs: 1, expiresAtMs: 9 });
+  for (const x of [{ question: "x".repeat(600_000) }, { options: [{ label: "x".repeat(600_000) }] }, { options: [{ label: "A", value: "x".repeat(600_000) }] }, { options: Array.from({ length: 5000 }, (_, i) => ({ label: `${i}` })) }]) {
+    const n = ask(x); assert.equal(n.elsewhere, true); assert.ok(JSON.stringify(n).length < 60_000); assert.throws(() => toCall(n, { answers: { k: ["A"] } }), /in OpenClaw/); assert.equal(toCall(n, { skip: true })[1].cancel, true);
+  }
+  const whole = ask({ question: "x".repeat(4000) }); assert.equal(whole.elsewhere, false); assert.equal(whole.questions[0].text.length, 4000);
+  const many = fitNeeds({ needs: Array.from({ length: 40 }, (_, i) => ({ ...ask({ question: "漢".repeat(4000) }), id: `${i}` })) }).needs;
+  assert.ok(Buffer.byteLength(JSON.stringify(many)) < 160_000); assert.equal(many[0].elsewhere, false); assert.equal(many.at(-1).elsewhere, true); assert.deepEqual(many.at(-1).questions[0].options, []);
 });
 test("secrets are never asked for here", () => {
   const s = fromQuestion({ id: "s", questions: [{ questionId: "k", question: "Key?", options: [], isSecret: true }], createdAtMs: 1, expiresAtMs: 9 });

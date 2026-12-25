@@ -193,7 +193,7 @@ test("the draft tool only shows a draft, and isn't offered in chats held in anot
   const t = tool({ messageChannel: "webchat" }), manifest = JSON.parse(fs.readFileSync(new URL("./openclaw.plugin.json", import.meta.url), "utf8"));
   assert.equal(tool({}), t); assert.equal(toolOptions.name, t.name); assert.deepEqual(manifest.contracts.tools, [t.name]); assert.ok(toolOptions.promptGuidance.includes(t.name));
   const before = calls.length, said = async (a) => (await t.execute("x", a)).content[0].text;
-  assert.match(await said({ to: "dana@example.com", body: "Hi" }), /Nothing has been sent/); assert.match(await said({ body: "Hi" }), /^Not shown/); assert.match(await said(undefined), /^Not shown/); assert.match(await said({ to: "a", body: "x".repeat(8001) }), /^Not shown/);
+  assert.match(await said({ to: "dana@example.com", body: "Hi" }), /Nothing has been sent/); assert.match(await said({ body: "Hi" }), /^Not shown/); assert.match(await said(undefined), /^Not shown/); assert.match(await said({ to: "a", body: "x".repeat(8001) }), /^Not shown/); assert.match(await said({ to: "dana@example.com, ".repeat(300), body: "Hi" }), /^Not shown.*several drafts/);
   assert.equal(calls.slice(before).filter(([m]) => m === "chat.send").length, 0);
 });
 test("a new install needs no settings: it uses Native's own mailbox, and asks to wait while it can't be reached", { timeout: 20_000 }, async () => {

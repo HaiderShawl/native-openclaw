@@ -1,7 +1,7 @@
 // Approvals and questions waiting for the person, in one simple shape.
 
 const text = (v, max = 2000) => (typeof v === "string" && v.trim() ? v.slice(0, max) : null), over = (v, max) => typeof v === "string" && v.length > max;
-const COMMAND = 8000, WORDS = 2000, TITLE = 200, FACT = 1000;
+const COMMAND = 8000, WORDS = 2000, TITLE = 200, FACT = 1000, QUESTION = 4000, OPTION = 500, MOST = 50;
 // Characters that draw nothing, or make text read in another order, could hide part of what's being approved. Show their codes instead.
 const code = (c) => `\\u{${c.codePointAt(0).toString(16).toUpperCase()}}`;
 const HIDDEN = /[^\P{C}\n\t]|[\u2028\u2029\u115F\u1160\u3164\uFFA0\u2800]/gu, ODD_SPACE = /[^\P{Zs} ]/gu;
@@ -44,13 +44,16 @@ export function fromApproval(kind, rec) {
 export function fromQuestion(q) {
   // Secrets, links and file pickers need OpenClaw's own screen; never ask for them here.
   const special = q.questions.some((x) => x.isSecret || x.secretStore || x.url || x.resource || x.presentation);
+  // Too long to show whole: shown short, and answered in OpenClaw, since nobody should answer what they can't see.
+  const long = q.questions.length > MOST || q.questions.some((x) => over(x.question, QUESTION) || x.options.length > MOST || x.options.some((o) => over(o.label, OPTION) || over(o.value, OPTION)));
+  const short = (v, max) => (typeof v === "string" ? v.slice(0, max) : v);
   return {
     id: q.id, type: "question", sessionKey: q.sessionKey ?? null, title: "Question for you",
-    detail: text(q.message), elsewhere: special,
-    questions: q.questions.map((x) => ({
-      id: x.questionId, text: x.question, multi: !!x.multiSelect,
+    detail: text(q.message), elsewhere: special || long,
+    questions: q.questions.slice(0, MOST).map((x) => ({
+      id: x.questionId, text: short(x.question, QUESTION), multi: !!x.multiSelect,
       other: !!x.isOther || x.options.length === 0,
-      options: x.options.map((o) => ({ label: o.label, value: o.value ?? o.label, description: text(o.description, 300) })),
+      options: x.options.slice(0, MOST).map((o) => ({ label: short(o.label, OPTION), value: short(o.value ?? o.label, OPTION), description: text(o.description, 300) })),
     })),
     createdAt: q.createdAtMs, expiresAt: q.expiresAtMs,
   };

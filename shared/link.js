@@ -26,10 +26,13 @@ export class RelayLink {
     ws.onmessage = (e) => {
       if (ws !== this.#ws) return; this.#lastFrame = Date.now();
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.t === "hello") return ws.send(JSON.stringify({ t: "auth", role, room, key: identity.signPub, sig: prove(identity, m.nonce, room, role), ticket }));
-      if (m.t === "ready") { this.ready = true; this.#delay = 500; this.#failed = 0; }
-      if (m.t === "pong") return;
-      try { this.o.onMessage(m); } catch (err) { if (!this.o.onError) throw err; this.o.onError(err); }
+      if (!m || typeof m !== "object") return;
+      // On the computer this runs inside OpenClaw, so nothing the mailbox sends may escape from here as an error.
+      try {
+        if (m.t === "hello") return ws.send(JSON.stringify({ t: "auth", role, room, key: identity.signPub, sig: prove(identity, m.nonce, room, role), ticket }));
+        if (m.t === "ready") { this.ready = true; this.#delay = 500; this.#failed = 0; }
+        if (m.t !== "pong") this.o.onMessage(m);
+      } catch (err) { if (!this.o.onError) throw err; this.o.onError(err); }
     };
     ws.onerror = () => {};
     ws.onclose = (e) => this.#lost(ws, e.code === 4003 ? "not-paired" : "closed");

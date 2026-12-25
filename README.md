@@ -1,8 +1,8 @@
 # Native for OpenClaw
 
-Connects your OpenClaw to Native, a phone app for chatting with your AI agents. This is the source of the add-on and of the mailbox it uses. The phone app itself isn't here.
+Chat with your OpenClaw agents from your phone. This is the source of the add-on and of the mailbox it uses.
 
-It isn't on ClawHub yet. Once it is, you'll type these two commands where OpenClaw runs:
+On the computer where OpenClaw runs:
 
     openclaw plugins install @haidershawl/native
     openclaw native-agents pair

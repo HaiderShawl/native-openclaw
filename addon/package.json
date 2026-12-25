@@ -1,8 +1,8 @@
 {
   "name": "@haidershawl/native",
-  "version": "0.1.13",
+  "version": "0.1.15",
   "private": true,
-  "description": "Connects OpenClaw to the Native phone app",
+  "description": "Chat with your OpenClaw agents from your phone",
   "repository": { "type": "git", "url": "git+https://github.com/HaiderShawl/native-openclaw.git", "directory": "addon" },
   "type": "module",
   "files": ["dist", "assets", "openclaw.plugin.json"],

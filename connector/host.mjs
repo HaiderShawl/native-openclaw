@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { makePairCode, newIdentity, open, randomId, same, ticketId } from "@native/shared";
+import { makePairCode, newIdentity, open, prove, randomId, same, seal, ticketId, verify } from "@native/shared";
 import { RelayLink } from "@native/shared/link";
 import { isToken, newPhonePush, sendPush, toPush } from "./alerts.mjs";
 import { bytes } from "./history.mjs";
@@ -11,16 +11,29 @@ const MAX_PHONES = 20; // the mailbox lets in no more than this
 const PIECE = 200_000; // bytes of chats in one update; the mailbox carries at most 512 KB, and locking adds a third
 const DEFAULT_FILE = path.join(os.homedir(), ".native-connector", "host.json");
 
-/** Several very long commands waiting at once wouldn't fit. Then some show only their start, and can't be approved from the phone. */
+// Only what can be seen: hidden characters could change what a terminal shows.
+const nameOf = (v) => String(v || "").replace(/[\p{C}\u2028\u2029]+/gu, " ").replace(/ {2,}/g, " ").trim().slice(0, 40) || "Phone";
+function write(file, me) { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file + ".new", JSON.stringify(me, null, 2), { mode: 0o600 }); fs.renameSync(file + ".new", file); }
+/** This computer's ID and its paired phones, made the first time. A damaged file is set aside, instead of failing at every start. */
+export function loadHost(file = DEFAULT_FILE, log = () => {}) {
+  let me = null;
+  if (fs.existsSync(file)) {
+    const text = fs.readFileSync(file, "utf8"); // not readable at all says nothing about what's in it, so that still fails
+    try { const v = JSON.parse(text), { signPub, boxPub, boxKey } = v.identity; if (verify(signPub, prove(v.identity, "check", signPub, "host"), "check", signPub, "host") && Array.isArray(v.phones) && v.phones.every((p) => typeof p?.sign === "string" && typeof p.box === "string") && open(seal("ok", boxPub, boxKey), boxPub, boxKey) === "ok") me = v; } catch {}
+    if (me) for (const p of me.phones) p.name = nameOf(p.name);
+    else { fs.renameSync(file, file + ".damaged"); log("the list of paired phones was damaged and has been set aside. Pair your phones again"); }
+  }
+  me ??= { identity: newIdentity(), phones: [] }; write(file, me); return me;
+}
+
+/** Several very long commands or questions waiting at once wouldn't fit. Then some show only their start, and can't be approved or answered from the phone. */
 export function fitNeeds(view, max = 120_000) {
   if (bytes(view.needs ?? []) <= max) return view;
-  let size = 0; return { ...view, needs: view.needs.map((n) => { const b = bytes(n); if (size + b <= max) { size += b; return n; } const s = { ...n, ...(n.type === "approval" ? { cut: true } : {}), ...(n.command ? { command: n.command.slice(0, 300) } : {}), ...(n.detail ? { detail: n.detail.slice(0, 300) } : {}) }; size += bytes(s); return s; }) };
+  let size = 0; return { ...view, needs: view.needs.map((n) => { const b = bytes(n); if (size + b <= max) { size += b; return n; } const s = { ...n, ...(n.type === "approval" ? { cut: true } : { elsewhere: true, questions: (n.questions ?? []).slice(0, 1).map((q) => ({ ...q, text: String(q.text ?? "").slice(0, 300), options: [] })) }), ...(n.command ? { command: n.command.slice(0, 300) } : {}), ...(n.detail ? { detail: n.detail.slice(0, 300) } : {}) }; size += bytes(s); return s; }) };
 }
 
 export function createHost({ relay, publicRelay = relay, file = DEFAULT_FILE, computer = "OpenClaw", getView, actions, log = () => {} }) {
-  let me = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { identity: newIdentity(), phones: [] };
-  const save = () => { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file + ".new", JSON.stringify(me, null, 2), { mode: 0o600 }); fs.renameSync(file + ".new", file); };
-  save();
+  const me = loadHost(file, log), save = () => write(file, me);
   const live = new Map(); // phone -> { s, h, seen, n, can, sent }. h: see receive. sent: what it already knows, so only changes need sending
   let invite = null, pending = null;
   /** Throws, and sends nothing, when it's more than the mailbox can carry. */
@@ -119,7 +132,7 @@ export function createHost({ relay, publicRelay = relay, file = DEFAULT_FILE, co
     if (!v || v.type !== "pair" || v.sign !== m.from || !same(v.secret, invite.secret) || invite.expiresAt < Date.now()) return log("pairing refused");
     invite = null; link.raw({ t: "ticket" }); // one use only
     const device = typeof v.device === "string" && /^[0-9a-f]{32}$/.test(v.device) ? v.device : null;
-    const phone = { sign: m.from, box, name: String(v.name || "Phone").slice(0, 40), pairedAt: Date.now(), ...(device ? { device } : {}) };
+    const phone = { sign: m.from, box, name: nameOf(v.name), pairedAt: Date.now(), ...(device ? { device } : {}) };
     // The same phone pairing again takes its old place. When the list is full, the phone that's been away longest makes room.
     const out = new Set(device ? me.phones.filter((p) => p.device === device) : []); for (const p of idle()) { if (me.phones.length - out.size < MAX_PHONES) break; out.add(p); }
     if (me.phones.length - out.size >= MAX_PHONES) return log("pairing refused: too many phones");

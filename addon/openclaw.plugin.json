@@ -1,7 +1,7 @@
 {
   "id": "native-agents",
-  "name": "Native phone app",
-  "description": "Connects OpenClaw to the Native phone app",
+  "name": "Native",
+  "description": "Chat with your OpenClaw agents from your phone",
   "categories": ["channels"],
   "contracts": { "tools": ["native_draft"] },
   "activation": { "onStartup": true, "onCommands": ["native-agents"] },

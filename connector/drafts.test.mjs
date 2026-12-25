@@ -37,8 +37,16 @@ test("sending asks for exactly the words on the card, and can be read back", () 
   assert.equal(sendAsked("Send this email for me please"), null); assert.equal(sendAsked("Hello"), null);
   assert.notEqual(draftRef("m1", 0), draftRef("m1", 1)); assert.match(REF, /^[0-9a-f]{16}$/);
 });
+test("a draft with people missing can't be sent, and a long list is kept whole", () => {
+  const people = (n) => Array.from({ length: n }, (_, i) => `person${i}@company.example.com`).join(", "), list = people(60);
+  for (const k of ["to", "cc", "bcc"]) { const d = toDraft({ ...full, [k]: list }); assert.equal(d[k], list); assert.equal(d.cut, undefined); assert.equal(sendAsked(sendRequest(d, REF)).draft[k], list); }
+  for (const k of ["to", "cc", "bcc", "from"]) assert.equal(toDraft({ ...full, [k]: people(200) }).cut, true, k);
+  assert.equal(toDraft({ ...full, to: people(200).split(", ") }).cut, true); assert.equal(toDraft({ ...full, to: "a@example.com" + " ".repeat(25_000) + ", b@example.com" }).cut, true);
+  assert.equal(toDraft({ ...full, to: "a@example.com, b@exam...(truncated)..." }).cut, true); assert.equal(toDraft({ ...full, subject: "s".repeat(501) }).cut, true);
+  assert.equal(only(`---\nTo: ${people(200)}\nSubject: Hi\n\nHello\n---`).cut, true);
+});
 test("the longest draft still fits in one message", () => {
-  const long = toDraft({ to: "a".repeat(900), cc: "b".repeat(900), bcc: "c".repeat(900), from: "d".repeat(900), subject: "e".repeat(900), body: "-".repeat(MAX_BODY) });
+  const long = toDraft({ to: "a".repeat(9000), cc: "b".repeat(9000), bcc: "c".repeat(9000), from: "d".repeat(9000), subject: "e".repeat(900), body: "-".repeat(MAX_BODY) });
   assert.ok(sendRequest(long, REF).length < 20_000);
 });
 test("drafts shown with the add-on's tool come with the answer, or alone if there's none", () => {

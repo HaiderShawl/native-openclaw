@@ -2,23 +2,27 @@
 // Send only asks the agent: the words that go are exactly the ones on the card.
 
 export const MAX_BODY = 8000;
+const MAX_LINE = 500, MAX_WHO = 2500, MAX_RAW = 20_000; // MAX_WHO: about 80 addresses. All of them with the longest body still fit in one message
 const HEADS = { to: "to", cc: "cc", bcc: "bcc", from: "from", subject: "subject" };
 export const LABELS = [["to", "To"], ["cc", "Cc"], ["bcc", "Bcc"], ["from", "From"], ["subject", "Subject"]];
 const TURNS = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g; // these can make text read in a different order than it's sent
+const wordsOf = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") : typeof v === "string" ? v : "";
+const TAIL = /\(truncated\)[.…\s]*$/i;
 /** One line. exact: an address, so nothing in it may be hidden, or one address could pass for another. */
-const line = (v, max = 500, exact = false) => { const t = Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") : typeof v === "string" ? v : ""; return t.slice(0, 20_000).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").replace(exact ? /\p{Cf}/gu : TURNS, "").replace(/ {2,}/g, " ").trim().slice(0, max); };
+const line = (v, max = MAX_LINE, exact = false) => wordsOf(v).slice(0, MAX_RAW).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").replace(exact ? /\p{Cf}/gu : TURNS, "").replace(/ {2,}/g, " ").trim().slice(0, max);
 export const cleanSubject = (v) => line(v);
 export const cleanBody = (v) => typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(TURNS, "").replace(/^\n+/, "").trimEnd() : "";
 
 /** Makes a draft from what an agent gave, or null when there's nothing to send. cut: part of it is missing, so it mustn't be sent. */
 export function toDraft(v) {
   if (!v || typeof v !== "object") return null;
-  const text = cleanBody(v.body), d = { body: text.slice(0, MAX_BODY) }; if (!text) return null;
-  for (const k of Object.keys(HEADS)) { const t = line(v[k], 500, k !== "subject"); if (t) d[k] = t; }
+  const text = cleanBody(v.body), d = { body: text.slice(0, MAX_BODY) }; let cut = text.length > MAX_BODY || TAIL.test(text); if (!text) return null;
+  // A cut address can be someone else's, and a cut list leaves people out, so these count as missing parts too.
+  for (const k of Object.keys(HEADS)) { const max = k === "subject" ? MAX_LINE : MAX_WHO, t = line(v[k], max + 1, k !== "subject"); if (t) d[k] = t.slice(0, max); if (t.length > max || TAIL.test(t) || wordsOf(v[k]).length > MAX_RAW) cut = true; }
   if (!d.to) return null;
   for (const [k, max] of [["about", 160], ["why", 400], ["app", 30]]) { const t = line(v[k], max); if (t) d[k] = t; }
   if (typeof v.source === "string" && /^https:\/\/\S{1,2000}$/.test(v.source)) d.source = v.source;
-  if (text.length > MAX_BODY || /\(truncated\)[.…\s]*$/i.test(text)) d.cut = true;
+  if (cut) d.cut = true;
   return d;
 }
 export const isEmail = (d) => d.subject !== undefined || /mail|outlook/i.test(d.app ?? "") || /\S@\S+\.\S/.test(d.to);

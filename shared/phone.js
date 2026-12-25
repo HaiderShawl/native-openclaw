@@ -5,23 +5,23 @@ import { RelayLink } from "./link.js";
 export const FRESH_MS = 12_000;
 
 /** What to tell the person about the connection. Each place it can break gets its own words. */
-export function connection(s, now) {
+export function connection(s, now, late = false) { // late: it has taken so long that something must be wrong
   const heard = s.heardAt ? { lastHeardAt: s.heardAt } : {};
   if (s.removed) return { kind: "down", label: "This phone was removed", detail: "To connect it again, make a new code where OpenClaw runs.", ...heard };
-  if (!s.relayUp) { const lost = s.everUp && !s.waking; return { kind: lost ? "down" : "wait", label: lost ? "No connection" : "Connecting", detail: lost ? "Can't reach our service. Check your signal." : null, ...heard }; }
+  if (!s.relayUp) { const lost = late || (s.everUp && !s.waking); return { kind: lost ? "down" : "wait", label: lost ? "No connection" : "Connecting", detail: lost ? "Can't reach our service. Check your signal." : null, ...heard }; }
   if (s.hostOnline === false) return { kind: "down", label: "Can't reach OpenClaw", detail: "The computer it runs on may be off, asleep or offline.", lastHeardAt: Math.max(s.heardAt ?? 0, s.hostSeenAt ?? 0) || undefined };
-  if (!s.view || now - s.heardAt > FRESH_MS) return { kind: "wait", label: "Waiting for your computer", detail: null, ...heard };
+  if (!s.view || now - s.heardAt > FRESH_MS) return { kind: "wait", ...(late ? { label: "OpenClaw isn't answering", detail: "It may be busy or starting up. This keeps trying." } : { label: "Waiting for your computer", detail: null }), ...heard };
   const l = s.view.link;
   return { kind: l.kind, label: l.label, detail: null, lastHeardAt: l.lastHeardAt ? l.lastHeardAt - s.offset : undefined };
 }
-/** Jobs as they may be shown right now: nothing keeps a live status once contact is lost. */
-export function jobsNow(s, live) {
+/** Jobs as they may be shown right now: nothing keeps a live status once contact is lost. calm: contact is only just being made, so what was known still stands. */
+export function jobsNow(s, live, calm = live) {
   if (!s.view) return { jobs: [], needs: [], recent: [], phones: [] };
   const t = (v) => (typeof v === "number" ? v - s.offset : v);
   const now = Date.now();
   return {
     jobs: s.view.jobs.map((j) => ({ ...j, canStop: live && !!j.canStop, startedAt: t(j.startedAt), endedAt: t(j.endedAt), lastSignalAt: t(j.lastSignalAt), replyAt: t(j.replyAt), ...(j.snoozedUntil ? { snoozedUntil: t(j.snoozedUntil) } : {}),
-      ...(live || j.kind === "unsure" ? {} : { kind: "unsure", label: ["done", "failed", "stopped", "idle"].includes(j.kind) ? `Was: ${j.label}` : `Not sure (was: ${j.label})` }) })),
+      ...(calm || j.kind === "unsure" ? {} : { kind: "unsure", label: ["done", "failed", "stopped", "idle"].includes(j.kind) ? `Was: ${j.label}` : `Not sure (was: ${j.label})` }) })),
     needs: s.view.needs.map((n) => ({ ...n, expiresAt: t(n.expiresAt), canAnswer: live && n.canAnswer && t(n.expiresAt) > now })),
     recent: (s.view.recent ?? []).map((r) => ({ ...r, at: t(r.at) })),
     phones: (s.view.phones ?? []).map((p) => ({ ...p, pairedAt: t(p.pairedAt), seenAt: t(p.seenAt) })),

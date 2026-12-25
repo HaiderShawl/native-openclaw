@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { WebSocketServer } from "ws";
-import { createHost } from "./host.mjs";
+import { createHost, loadHost } from "./host.mjs";
+import { Gateway, loadDevice } from "./gateway.mjs";
 import { newPhonePush } from "./alerts.mjs";
 import { fromApproval, toCall } from "./needs.mjs";
 import { Phone, connection, pair } from "@native/shared/phone";
@@ -99,9 +100,42 @@ test("an add-on's approval shows its details, and long ones can't be approved un
   for (const c of [exec({ command: "ls", cwd: "/" + "a".repeat(1200) }), exec({ command: "ls", envKeys: Array(300).fill("LONG_NAME") }), plugin({ title: "x", detail: "y".repeat(2100) })]) { assert.equal(c.cut, true); assert.throws(() => toCall(c, { decision: "allow-once" })); assert.ok(toCall(c, { decision: "deny" })); }
 });
 test("a link says where it really goes before it opens", () => {
+  assert.equal(linkAsk("http://bank.example/pay", "https://bank.example/pay").url, "http://bank.example/pay"); assert.equal(linkAsk("http://bank.example/pay", "http://bank.example/pay"), null);
   assert.equal(linkAsk("https://example.com/a", "https://example.com/a"), null); assert.equal(linkAsk("https://example.com/", "example.com"), null);
   assert.equal(linkAsk("https://evil.example/x", "your bank").where, "evil.example"); assert.equal(linkAsk("https://evil.example", "https://bank.com").where, "evil.example");
   assert.equal(linkAsk("https://bank.com@evil.example/", "https://bank.com@evil.example/").where, "evil.example"); assert.equal(linkAsk("https://evil.example\\@bank.com", "bank").where, "evil.example");
   assert.equal(linkAsk("HTTPS://Evil.Example:8443/a?b#c", "x").where, "evil.example:8443"); assert.equal(linkAsk("mailto:a@b.com?bcc=c@d.com", "a@b.com").where, "a@b.com?bcc=c@d.com"); assert.equal(linkAsk("tel:123", "Call").where, "123");
   assert.ok(linkAsk("https://xn--80ak6aa92e.com", "xn--80ak6aa92e.com")); assert.ok(linkAsk("https://\u0430pple.com", "https://\u0430pple.com")); // letters from another alphabet that look the same
+});
+
+const place = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "ns-")); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+/** Anything that gets out here would reach OpenClaw, since the add-on runs inside it. */
+function strays(t) { const out = [], add = (e) => out.push(e.message); process.on("uncaughtException", add); process.on("unhandledRejection", add); t.after(() => { process.off("uncaughtException", add); process.off("unhandledRejection", add); }); return out; }
+async function sender(t, frames) { const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" }); await new Promise((r) => wss.on("listening", r)); wss.on("connection", (ws) => { for (const f of frames) ws.send(f); }); t.after(() => { for (const c of wss.clients) c.terminate(); wss.close(); }); return `ws://127.0.0.1:${wss.address().port}`; }
+test("nothing the mailbox sends can get out as an error", async (t) => {
+  const out = strays(t), url = await sender(t, ["null", "5", "[]", '"x"', "{}", '{"t":"hello"}', '{"t":"hello","nonce":7}', '{"t":"msg"}', '{"t":"msg","from":"x","data":null}', '{"t":"phone"}', '{"t":"ready"}']);
+  const h = createHost({ relay: url, file: path.join(place(t), "host.json"), getView: () => ({}), actions: {} }); t.after(() => h.stop());
+  await until(() => h.relayUp, "still listening"); await soon(); assert.deepEqual(out, []);
+});
+test("a greeting from OpenClaw that can't be read closes the connection, and nothing gets out", async (t) => {
+  const out = strays(t), dir = place(t);
+  for (const payload of [undefined, null, {}, { nonce: 5 }]) {
+    const url = await sender(t, [JSON.stringify({ type: "event", event: "connect.challenge", payload })]);
+    const why = await new Promise((r) => new Gateway({ url, device: loadDevice(dir), onHello() {}, onEvent() {}, onClose: r })); assert.match(why.reason, /greeting/);
+  }
+  const url = await sender(t, ['{"type":"event","event":"connect.challenge","payload":{"nonce":"n","ts":1}}']);
+  const why = await new Promise((r) => new Gateway({ url, device: { ...loadDevice(dir), privateKey: "broken" }, onHello() {}, onEvent() {}, onClose: r })); assert.ok(why.error); assert.deepEqual(out, []);
+});
+test("a damaged list of phones is set aside, and a good one is kept", (t) => {
+  const file = path.join(place(t), "host.json"), logs = [], me = loadHost(file), phone = { sign: "s", box: "b", name: "iPhone\u001b[2J\nMac", pairedAt: 1 };
+  assert.equal(fs.statSync(file).mode & 0o77, 0); assert.equal(loadHost(file).identity.signPub, me.identity.signPub);
+  fs.writeFileSync(file, JSON.stringify({ ...me, phones: [phone] })); assert.equal(loadHost(file).phones[0].name, "iPhone [2J Mac");
+  for (const bad of ["", "{", "null", "{}", '{"identity":{},"phones":[]}', JSON.stringify({ identity: me.identity }), JSON.stringify({ ...me, phones: [null] }), JSON.stringify({ ...me, identity: { ...me.identity, boxKey: "x" } })]) {
+    fs.writeFileSync(file, bad); const now = loadHost(file, (m) => logs.push(m)); assert.notEqual(now.identity.signPub, me.identity.signPub); assert.deepEqual(now.phones, []); assert.equal(fs.readFileSync(file + ".damaged", "utf8"), bad); assert.equal(loadHost(file).identity.signPub, now.identity.signPub);
+  }
+  assert.equal(logs.length, 8); fs.rmSync(file); fs.mkdirSync(file); assert.throws(() => loadHost(file)); // there, but can't be read
+});
+test("a phone's name can't hold anything a terminal would act on", async (t) => {
+  const { startRelay } = await import("../relay/local.mjs"), relay = await startRelay(), h = createHost({ relay: `ws://127.0.0.1:${relay.port}`, file: path.join(place(t), "host.json"), getView: () => ({ link: {}, jobs: [], needs: [], recent: [], now: 1 }), actions: {} }); t.after(async () => { h.stop(); await relay.stop(); });
+  await until(() => h.relayUp, "up"); await pair(h.invite().code, "iPhone\u001b[2J\n\u202eMac"); await until(() => h.phones().length, "paired"); assert.equal(h.phones()[0].name, "iPhone [2J Mac");
 });

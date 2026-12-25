@@ -73,12 +73,14 @@ export class Gateway {
     if (f.ok) p.resolve(f.payload);
     else p.reject(Object.assign(new Error(f.error?.message ?? "request failed"), { info: f.error }));
   }
-  async #connect({ nonce, ts }) {
-    const { device, bootstrapToken, client, save } = this.o;
-    const token = device.token ?? bootstrapToken ?? "";
-    const payload = ["v3", device.id, client.id, client.mode, "operator", SCOPES.join(","), String(ts), token, nonce, client.platform, ""].join("|");
-    const signature = crypto.sign(null, Buffer.from(payload), device.privateKey).toString("base64url");
+  /** Everything is inside the try: nothing waits for this, so an error that got out would reach OpenClaw. */
+  async #connect(challenge) {
     try {
+      const { nonce, ts } = challenge ?? {}, { device, bootstrapToken, client, save } = this.o;
+      if (typeof nonce !== "string") throw new Error("OpenClaw's greeting couldn't be read");
+      const token = device.token ?? bootstrapToken ?? "";
+      const payload = ["v3", device.id, client.id, client.mode, "operator", SCOPES.join(","), String(ts), token, nonce, client.platform, ""].join("|");
+      const signature = crypto.sign(null, Buffer.from(payload), device.privateKey).toString("base64url");
       const hello = await this.request("connect", {
         minProtocol: 4, maxProtocol: 4, client, role: "operator", scopes: SCOPES,
         caps: ["roster-message-bodies-optional", "approvals", "exec-approvals", "plugin-approvals"], includeSessionMessageBodies: false,
@@ -88,7 +90,7 @@ export class Gateway {
       clearTimeout(this.#timer);
       const granted = hello.auth?.scopes ?? [];
       if (hello.auth?.deviceToken && hello.auth.deviceToken !== device.token) { device.token = hello.auth.deviceToken; save(device); }
-      this.o.onHello(hello, granted);
+      await this.o.onHello(hello, granted);
     } catch (e) {
       this.error = { message: e.message, code: e.info?.details?.code ?? e.info?.code, requestId: e.info?.details?.requestId };
       this.close({ reason: e.message });

@@ -73,7 +73,9 @@ test("computer off is told apart from no signal", async (t) => {
 });
 test("silence stops being trusted even if the relay claims all is well", () => {
   const s = { relayUp: true, everUp: true, hostOnline: true, heardAt: 1000, offset: 0, view: { link: { kind: "live", label: "Connected" }, jobs: [], needs: [] } };
-  assert.equal(connection(s, 2000).kind, "live"); assert.equal(connection(s, 14_000).kind, "wait");
+  assert.equal(connection(s, 2000).kind, "live"); assert.equal(connection(s, 14_000).kind, "wait"); assert.equal(connection(s, 14_000).detail, null); assert.match(connection(s, 14_000, true).label, /answering/); assert.equal(connection({ relayUp: false, everUp: false }, 1).label, "Connecting"); assert.equal(connection({ relayUp: false, everUp: false }, 1, true).label, "No connection");
+  const known = { offset: 0, view: { jobs: [{ key: "a", kind: "working", label: "Working", canStop: true }], needs: [{ id: "n", expiresAt: Date.now() + 9e5, canAnswer: true }] } }, soon = jobsNow(known, false, true), lost = jobsNow(known, false); // while reconnecting, what was known stays, but nothing can be pressed
+  assert.equal(soon.jobs[0].label, "Working"); assert.equal(soon.jobs[0].canStop, false); assert.equal(soon.needs[0].canAnswer, false); assert.equal(lost.jobs[0].kind, "unsure");
 });
 test("a repeated message is only acted on once", async (t) => {
   let runs = 0; const x = await setup(t, { go: async () => ++runs });

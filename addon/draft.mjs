@@ -8,7 +8,7 @@ const reply = (t) => ({ content: [{ type: "text", text: t }], details: {} });
 const tool = {
   name: DRAFT_TOOL,
   label: "Show a draft",
-  description: "Show the person an email or message you suggest they send, as a card with Edit and Send buttons in the Native phone app. This does not send anything.",
+  description: "Show the person an email or message you suggest they send, as a card with Edit and Send buttons in the Native app. This does not send anything.",
   parameters: {
     type: "object", additionalProperties: false, required: ["to", "body"],
     properties: {
@@ -25,7 +25,8 @@ const tool = {
   },
   async execute(_id, args) {
     if (args?.body?.length > MAX_BODY) return reply(`Not shown: the body is over ${MAX_BODY} characters. Shorten it and try again.`);
-    if (!toDraft(args)) return reply("Not shown: it needs who it's for and the words to send.");
+    const d = toDraft(args); if (!d) return reply("Not shown: it needs who it's for and the words to send.");
+    if (d.cut) return reply("Not shown: part of it is missing or too long. To, Cc, Bcc and From can each hold up to 2,500 characters, and the subject 500. Split a longer list into several drafts.");
     return reply("The person now sees this draft with Edit and Send buttons. Nothing has been sent. Don't repeat the draft in your reply. Don't send it unless they ask you to: if they press Send, you get a message from them with the final words, which they may have changed.");
   },
 };

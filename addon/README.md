@@ -1,29 +1,27 @@
-# Native for OpenClaw
+# Native
 
-Connects your OpenClaw to Native, a phone app for chatting with your AI agents.
-
-**The phone app isn't publicly available yet.** This add-on does nothing useful without it.
+Chat with your OpenClaw agents from your phone.
 
 ## Set up
 
-Where OpenClaw runs:
+On the computer where OpenClaw runs:
 
     openclaw plugins install @haidershawl/native
     openclaw native-agents pair
 
-The second command shows a code to scan in the app. It works once and lasts 10 minutes. Needs OpenClaw 2026.11.34 or newer.
+Then scan the code with the Native app. The code works once and lasts 10 minutes. Needs OpenClaw 2026.11.34 or newer.
 
-## What a connected phone can do
+## What you can do
 
-Read your chats, send messages, stop jobs, manage chats and scheduled tasks, and answer approvals and questions. Only connect phones you trust.
+- Chat with your agents and share files
+- Approve requests and answer questions
+- Manage your chats and scheduled tasks
+- Get an alert when an agent replies or needs you
 
-- `openclaw native-agents status` lists the connected phones.
-- You can remove a phone in the app, under Settings.
+## Privacy
 
-## What it uses
+- Messages are encrypted between your phone and OpenClaw. The server in between can't read them and doesn't store them. It only sees which devices connect, when, and how big the messages are.
+- Alerts go through Expo and Apple. They include the chat's name and the start of a message only if your phone shows previews.
+- Native never asks for admin access. Only connect phones you trust. You can remove one anytime in the app, under Settings.
 
-- **OpenClaw permissions:** read, write, approvals and questions. Never admin.
-- **A mailbox server:** messages between your phone and OpenClaw pass through it, locked with keys made when you scan the code. It can't read them and doesn't store them. It can see which devices talk, when, and how big the messages are. You can run your own.
-- **Alerts, if you turn them on:** these go through Expo and Apple. A chat's name and the start of a message are included only if your phone shows previews.
-
-Source code: https://github.com/HaiderShawl/native-openclaw
+[Source code](https://github.com/HaiderShawl/native-openclaw)
