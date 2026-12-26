@@ -5,9 +5,10 @@ import { filesIn, mineIn, withoutPaths } from "./attached.mjs";
 
 const textOf = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n") : "";
 const has = (c, type) => Array.isArray(c) && c.some((b) => type.test(b?.type ?? ""));
-const MAX_TEXT = 30_000, MAX_STEPS = 150, MAX_ALL = 220_000; // bytes: the relay carries at most 512 KB at a time, and locking adds a third
+export const MAX_TEXT = 30_000;
+const MAX_STEPS = 150, MAX_ALL = 220_000; // bytes: the relay carries at most 512 KB at a time, and locking adds a third
 export const bytes = (v) => Buffer.byteLength(JSON.stringify(v));
-export const SILENT = /^(NO_REPLY|HEARTBEAT_OK)$/;
+export const SILENTS = ["NO_REPLY", "HEARTBEAT_OK"], SILENT = new RegExp(`^(${SILENTS.join("|")})$`);
 /** "I'm checking…" remarks made while working. OpenClaw marks them; the answer itself is not marked. */
 const isNote = (m) => !!m.openclawStreamFallback || /:commentary:/.test(m.__openclaw?.mirrorIdentity ?? "") || has(m.content, /^toolCall$/);
 const short = (s, n = 90) => { const t = String(s).replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };

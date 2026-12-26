@@ -67,6 +67,8 @@ export const titleOf = (row, names) => /^agent:[^:]+:main$/.test(row.key) ? agen
 
 /** v: which things this helper can do, so an app never offers something an older one would ignore. 2: files, managing chats, search, models, tasks.
  *  3: older messages and archived chats in pages, and one task on its own.
+ *  5: whether a message to a busy agent is read now or next. (4 came with drafts and snoozing.)
+ *  6: usage, and how full a chat's memory is.
  *  The full view: once contact is lost, no job may keep claiming a live status. */
 export function view({ link, rows, signals, needs = new Map(), names, emojis, now, clockOffset = 0 }) {
   const live = link.state === "live";
@@ -106,5 +108,5 @@ export function view({ link, rows, signals, needs = new Map(), names, emojis, no
   });
   const order = ["needs", "failed", "quiet", "working", "queued", "unsure", "stopped", "done", "idle"];
   jobs.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (b.lastSignalAt ?? 0) - (a.lastSignalAt ?? 0));
-  return { v: 4, link: { ...linkStatus(link), detail: link.detail ?? null, lastHeardAt: link.lastHeardAt ?? null, version: link.version ?? null }, jobs, needs: waiting, now };
+  return { v: 6, link: { ...linkStatus(link), detail: link.detail ?? null, lastHeardAt: link.lastHeardAt ?? null, version: link.version ?? null }, jobs, needs: waiting, now };
 }

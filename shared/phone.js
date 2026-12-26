@@ -43,10 +43,11 @@ export function withChange(view, v) {
 
 export class Phone {
   #link; #n = 0; #waiting = new Map(); #session = randomId(); #lastN = 0; #changes = false;
-  #proof = null; #open = false; #held = []; // proof: the computer's value for this visit, which every request carries back
-  constructor(pairing, onChange) {
+  #proof = null; #open = false; #held = []; #watch = null; // proof: the computer's value for this visit, which every request carries back
+  /** saved: { view, heardAt, offset } from last time, shown until there is something newer. */
+  constructor(pairing, onChange, saved = null) {
     this.p = pairing; this.onChange = onChange;
-    this.state = { relayUp: false, everUp: false, hostOnline: null, hostSeenAt: null, view: null, heardAt: null, offset: 0, removed: false, waking: false };
+    this.state = { relayUp: false, everUp: false, hostOnline: null, hostSeenAt: null, view: null, heardAt: null, offset: 0, removed: false, waking: false, ...saved };
   }
   #set(patch) { this.state = { ...this.state, ...patch }; this.onChange?.(this.state); }
   start() {
@@ -61,6 +62,18 @@ export class Phone {
   #say(value, id = randomId()) { return this.#link.message({ ...value, ...(this.#proof ? { h: this.#proof } : {}), s: this.#session, n: ++this.#n }, { theirBoxPub: this.p.boxPub, id }) && id; }
   #fresh() { this.#session = randomId(); this.#n = 0; this.#lastN = 0; this.#changes = false; this.#proof = null; this.#open = false; } // a new session makes every older message worthless
   #hello() { this.#say({ type: "hello", can: 1 }); } // can 1: understands updates that carry only what changed
+  #look() { if (this.#watch && this.#open) this.#say({ type: "watch", key: this.#watch.key }); }
+  /** Follow the words being written in one chat. onWords(w): { id, text }, or null once there are none, which also means the finished message can be loaded. Returns how to stop. */
+  watch(key, onWords) {
+    const w = this.#watch = { key, onWords, now: null }; this.#look();
+    return () => { if (this.#watch !== w) return; this.#watch = null; if (this.#open) this.#say({ type: "watch", key: null }); };
+  }
+  #words(v) {
+    const w = this.#watch; if (!w || w.key !== v.key) return;
+    const had = w.now?.id === v.id ? w.now.text : "";
+    if (v.id !== null && v.from > had.length) return; // the start is missing; it was asked for again
+    w.now = v.id === null ? null : { id: v.id, text: had.slice(0, v.from) + v.text }; w.onWords(w.now);
+  }
   #on(m) {
     if (m.t === "ready") {
       this.#fresh();
@@ -78,10 +91,12 @@ export class Phone {
       // One update never arrived, so what we'd be adding to is no longer right. Ask for everything again.
       if (missed && v.type !== "state") this.#say({ type: "again" });
       if (v.type === "state") {
-        this.#proof = v.h ?? null; this.#open = true; const held = this.#held; this.#held = [];
-        this.#set({ view: v.view, heardAt: Date.now(), offset: v.view.now - Date.now() }); for (const go of held) go();
+        const first = !this.#open; this.#proof = v.h ?? null; this.#open = true; const held = this.#held; this.#held = [];
+        this.#set({ view: v.view, heardAt: Date.now(), offset: v.view.now - Date.now() }); for (const go of held) go(); if (first) this.#look();
       }
       if (v.type === "change" && this.state.view) { this.#changes = true; const view = withChange(this.state.view, v); this.#set({ view, heardAt: Date.now(), offset: view.now - Date.now() }); }
+      if (v.type === "words") this.#words(v);
+      if (v.type === "progress") this.onProgress?.(v); // what the Lock Screen should show
       if (v.type === "paired") this.onPaired?.(v);
       if (v.type === "reply") { const w = this.#waiting.get(v.re); if (w) { this.#waiting.delete(v.re); clearTimeout(w.t); v.ok ? w.yes(v.result) : w.no(new Error(v.message)); } }
     }

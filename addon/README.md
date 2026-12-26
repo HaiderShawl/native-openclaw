@@ -17,11 +17,14 @@ Then scan the code with the Native app. The code works once and lasts 10 minutes
 - Approve requests and answer questions
 - Manage your chats and scheduled tasks
 - Get an alert when an agent replies or needs you
+- Follow progress on your Lock Screen, and approve, answer or stop from there
+- See what your agents use and cost
 
 ## Privacy
 
 - Messages are encrypted between your phone and OpenClaw. The server in between can't read them and doesn't store them. It only sees which devices connect, when, and how big the messages are.
 - Alerts go through Expo and Apple. They include the chat's name and the start of a message only if your phone shows previews.
+- Lock Screen progress goes through Apple too, but encrypted, so Apple can't read it.
 - Native never asks for admin access. Only connect phones you trust. You can remove one anytime in the app, under Settings.
 
 [Source code](https://github.com/HaiderShawl/native-openclaw)

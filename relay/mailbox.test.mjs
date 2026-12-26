@@ -108,6 +108,27 @@ test("a computer and its phones together can't send without end", async (t) => {
   for (const p of [a, b]) for (let i = 0; i < 60; i++) p.say({ t: "msg", id: randomId(), data: "x" });
   await until(() => a.code === 4008 || b.code === 4008, "stopped"); assert.ok(h.got.filter((m) => m.t === "msg").length <= 95);
 });
+test("strangers can't use up what the owner may send", async (t) => {
+  const x = await room(t, { script: (s) => s.replace(/ROOM_BURST = 2e4/, "ROOM_BURST = 30") }), h = await x.host();
+  for (let i = 0; i < 40; i++) { const c = x.open(undefined, { ping: false }); await until(() => c.has("hello"), "hello"); c.say("junk"); await until(() => c.out, "turned away"); }
+  assert.equal(h.code, null); h.ws.close(); await pause(50); const back = await x.host(); await x.phone(back); assert.equal(back.code, null);
+});
+test("the computer can answer many phones at once, and still can't send without end", async (t) => {
+  const x = await room(t), h = await x.host(), all = [await x.phone(h), await x.phone(h), await x.phone(h)];
+  for (let i = 0; i < 300; i++) for (const p of all) h.say({ t: "msg", id: randomId(), to: p.id.signPub, data: "x" });
+  await until(() => all.every((p) => p.got.filter((m) => m.t === "msg").length === 300), "all arrived"); assert.equal(h.code, null);
+  for (let i = 0; i < 1500; i++) h.say({ t: "msg", id: randomId(), to: all[0].id.signPub, data: "x" }); await until(() => h.code, "stopped"); assert.equal(h.code, 4008);
+});
+test("started for other computers without a list, it lets nobody in", { timeout: 30_000 }, async (t) => {
+  const { spawn } = await import("node:child_process"), { fileURLToPath } = await import("node:url"), fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path"), dir = fs.mkdtempSync(path.join(os.tmpdir(), "mb-"));
+  const env = { ...process.env, PORT: "0", RELAY_DIR: dir }; delete env.ALLOWED_ROOMS;
+  for (const [host, status] of [["0.0.0.0", 403], ["127.0.0.1", 426]]) {
+    const k = spawn(process.execPath, ["--no-warnings", fileURLToPath(new URL("./local.mjs", import.meta.url))], { env: { ...env, HOST: host } }); t.after(() => k.kill("SIGKILL"));
+    let said = ""; k.stdout.on("data", (d) => { said += d; }); await until(() => /on (\d+)/.test(said), "started", 12_000);
+    assert.equal((await fetch(`http://127.0.0.1:${/on (\d+)/.exec(said)[1]}/r/${newIdentity().signPub}`)).status, status); const ended = new Promise((r) => k.on("exit", r)); k.kill("SIGTERM"); await ended;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 test("strangers leave nothing behind, and a computer unused for long is forgotten until it's back", { timeout: 60_000 }, async (t) => {
   const x = await room(t, { script: (s) => s.replace(/UNUSED_MS = [^;,]+/, "UNUSED_MS = 1500").replace(/CHECK_MS = 1e4/, "CHECK_MS = 1000") }), stranger = await x.open().auth(newIdentity(), "phone");
   await until(() => stranger.code, "turned away"); assert.equal(stranger.code, 4006); assert.ok(!x.relay.stored().includes("CREATE TABLE phones"));
@@ -115,4 +136,43 @@ test("strangers leave nothing behind, and a computer unused for long is forgotte
   p.ws.close(); await pause(3500); const still = await again(); assert.ok(still.has("ready")); still.ws.close(); // the computer is here, so it isn't unused
   h.ws.close(); await pause(5000); assert.equal((await again()).code, 4006); // "try again", not "removed"
   const back = await x.host(); back.say({ t: "phones", list: [id.signPub] }); await pause(100); assert.ok((await again()).has("ready"));
+});
+/** Stands in for Apple, with a key made for this test. */
+async function apple(t, answer = () => [200, null]) {
+  const { generateKeyPairSync, createVerify } = await import("node:crypto"), http = await import("node:http"), { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" }), got = [];
+  const srv = http.createServer((q, s) => { let b = ""; q.on("data", (d) => { b += d; }).on("end", () => { got.push({ path: q.url, h: q.headers, body: JSON.parse(b) }); const [code, v] = answer(got.length); s.writeHead(code); s.end(v ? JSON.stringify(v) : ""); }); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r)); t.after(() => { srv.closeAllConnections(); srv.close(); });
+  return { got, env: { APNS_KEY: privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "TESTKEY123", APNS_TEAM: "TESTTEAM12", APNS_TOPIC: "dev.test", APNS_URL: `http://127.0.0.1:${srv.address().port}` },
+    signed: (jwt) => { const [h, p, s] = jwt.split("."); return createVerify("SHA256").update(`${h}.${p}`).verify({ key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url")) && [h, p].map((x) => JSON.parse(Buffer.from(x, "base64url"))); } };
+}
+const push = (o) => { const at = Math.floor(Date.now() / 1000); return { t: "push", id: randomId(), to: "ab".repeat(32), env: "production", event: "update", s: "bG9ja2Vk", at, stale: at + 1200, high: true, ...o }; };
+test("lock screen updates: only that kind, from the computer, signed once for everyone", async (t) => {
+  const a = await apple(t, (n) => (n === 3 ? [410, { reason: "Unregistered" }] : [200, null])), x = await room(t, { apple: a.env }), h = await x.host(), p = await x.phone(h); assert.equal(h.has("ready").apple, 1);
+  const send = async (o) => { const m = push(o); h.say(m); await until(() => h.got.some((y) => y.t === "pushed" && y.id === m.id), "answered"); return h.got.find((y) => y.t === "pushed" && y.id === m.id); };
+  assert.equal((await send()).status, 200); assert.equal((await send({ event: "end", gone: 9_999_999_999, high: false })).status, 200);
+  const [one, two] = a.got; assert.equal(one.path, `/3/device/${"ab".repeat(32)}`); assert.equal(one.h["apns-push-type"], "liveactivity"); assert.equal(one.h["apns-topic"], "dev.test.push-type.liveactivity"); assert.equal(two.h["apns-priority"], "5"); assert.equal(one.h.authorization, two.h.authorization);
+  assert.deepEqual(Object.keys(one.body), ["aps"]); assert.deepEqual(one.body.aps["content-state"], { s: "bG9ja2Vk" }); assert.equal(one.body.aps.alert, undefined); assert.equal(two.body.aps["dismissal-date"], 9_999_999_999);
+  // With a sound: always the same words, whatever the computer sends.
+  assert.equal((await send({ ring: true, alert: { title: "MINE" }, title: "MINE" })).reason, "Unregistered"); const loud = a.got[2].body.aps; assert.deepEqual(loud.alert, { title: "Native", body: "Open Native to see what's new.", sound: "default" }); assert.ok(!JSON.stringify(loud).includes("MINE"));
+  assert.equal((await send({ ring: "MINE" })).status, 200); assert.equal((await send({ ring: true, event: "end" })).status, 200); assert.ok(a.got.slice(3).every((x) => x.body.aps.alert === undefined));
+  const [head, claims] = a.signed(one.h.authorization.slice(7)); assert.equal(head.kid, "TESTKEY123"); assert.equal(claims.iss, "TESTTEAM12");
+  for (const bad of [{ to: "../x" }, { event: "start" }, { s: "a b" }, { s: "a".repeat(4000) }, { at: "now" }, { gone: "x" }]) assert.equal((await send(bad)).status, 400); assert.equal(a.got.length, 5);
+  p.say(push()); await until(() => p.code, "thrown out"); assert.equal(a.got.length, 5);
+});
+test("lock screen updates: a runaway computer is slowed down, and without a key the mailbox does none of it", async (t) => {
+  const a = await apple(t), x = await room(t, { apple: a.env }), h = await x.host();
+  const list = Array.from({ length: 130 }, () => push()); for (const m of list) h.say(m); await until(() => h.got.filter((y) => y.t === "pushed").length === 130, "all answered", 15_000);
+  const slow = h.got.filter((y) => y.t === "pushed" && y.status === 429).length; assert.ok(slow >= 5 && slow <= 10, `${slow} refused`); assert.equal(a.got.length, 130 - slow);
+  const y = await room(t), h2 = await y.host(); assert.equal(h2.has("ready").apple, undefined); h2.say(push()); await until(() => h2.has("pushed"), "answered"); assert.equal(h2.has("pushed").status, 501);
+  assert.equal((await fetch(`http://127.0.0.1:${y.relay.port}/r/${y.me.signPub}/tap`, { method: "POST", body: "{}" })).status, 404);
+});
+test("a lock screen button reaches only its own computer, and only for a lock screen it knows", async (t) => {
+  const a = await apple(t), x = await room(t, { apple: a.env }), url = `http://127.0.0.1:${x.relay.port}/r/${x.me.signPub}/tap`, id = randomId(), tap = (b, o) => fetch(url, { method: "POST", body: typeof b === "string" ? b : JSON.stringify(b), ...o });
+  assert.equal((await tap({ id, data: "x" })).status, 404);
+  const h = await x.host(); assert.equal((await tap({ id, data: "x" })).status, 404); h.say({ t: "taps", list: [id, "bad id!"] }); await pause(80);
+  const going = tap({ id, data: "locked" }); await until(() => h.has("tap"), "arrived"); assert.equal(h.has("tap").act, id); assert.equal(h.has("tap").data, "locked"); h.say({ t: "tapped", id: h.has("tap").id, data: "answer" });
+  const r = await going; assert.equal(r.status, 200); assert.deepEqual(await r.json(), { data: "answer" });
+  const no = tap({ id, data: "locked2" }); await until(() => h.got.filter((m) => m.t === "tap").length === 2, "again"); h.say({ t: "tapped", id: h.got.filter((m) => m.t === "tap")[1].id }); assert.equal((await no).status, 404);
+  for (const [b, code] of [["not json", 404], [{ id: randomId(), data: "x" }, 404], [{ id }, 404], [{ id, data: "x".repeat(3500) }, 404], ["x".repeat(5000), 405]]) assert.equal((await tap(b)).status, code); assert.equal((await fetch(url)).status, 405);
+  assert.equal(h.got.filter((m) => m.t === "tap").length, 2);
 });

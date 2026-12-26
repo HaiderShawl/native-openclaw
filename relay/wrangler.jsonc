@@ -6,13 +6,14 @@
   "preview_urls": false,
   // No logs: they would record which computers connect and when.
   "observability": { "enabled": false },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "APPLE", "class_name": "Apple" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Apple"] }],
   // New connections allowed in a minute from one internet address. Many people can share one.
   "ratelimits": [
     { "name": "PER_ADDRESS", "namespace_id": "4301", "simple": { "limit": 120, "period": 60 } }
   ],
   // ALLOWED_ROOMS: mailbox IDs of the computers allowed to use this, separated by commas. "*" means everyone, empty means nobody.
   // BLOCKED_ROOMS: IDs that may not, even when everyone else may.
-  "vars": { "ALLOWED_ROOMS": "", "BLOCKED_ROOMS": "" }
+  // APNS_*: for updating Lock Screens. The key itself is a secret, APNS_KEY, and without it that part stays off.
+  "vars": { "ALLOWED_ROOMS": "", "BLOCKED_ROOMS": "", "APNS_TEAM": "", "APNS_KEY_ID": "", "APNS_TOPIC": "" }
 }

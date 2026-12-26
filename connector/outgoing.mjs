@@ -2,7 +2,8 @@
 // OpenClaw refuses to run the same ID twice, even after it restarts.
 
 /** Returns the one call OpenClaw expects, or throws with a reason to show the person. */
-export function toSend({ id, key, text, tried, sid }, rows, started = new Set(), files = []) {
+/** how: what to do with it while the agent is busy. steer: read it now, as part of what it's doing. followup: start on it afterwards. Not given: OpenClaw's own setting decides. */
+export function toSend({ id, key, text, tried, sid, how }, rows, started = new Set(), files = []) {
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new Error("This message has no valid ID");
   if (typeof text !== "string" || (!text.trim() && !files.length)) throw new Error("The message is empty");
   if (text.length > 20_000) throw new Error("The message is too long");
@@ -17,7 +18,7 @@ export function toSend({ id, key, text, tried, sid }, rows, started = new Set(),
   return ["chat.send", { sessionKey: key, message: text, idempotencyKey: id,
     // OpenClaw remembers IDs per chat. If the chat was restarted meanwhile, refuse rather than risk sending twice.
     // Every try must carry exactly the same details as the first, or OpenClaw rejects it as a different message.
-    ...(typeof sid === "string" ? { expectedSessionId: sid } : {}) }];
+    ...(typeof sid === "string" ? { expectedSessionId: sid } : {}), ...(how === "steer" || how === "followup" ? { queueMode: how } : {}) }];
 }
 
 /** sent: OpenClaw has it. wait: definitely not taken, safe to retry. unsure: retry with the same ID. failed: tell the person. */

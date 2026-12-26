@@ -1,4 +1,6 @@
 // Changing a chat (name, pin, color, snooze, archive, model) and searching inside chats.
+import { memoryOf } from "./usage.mjs";
+
 export const COLORS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"];
 const isMain = (key) => /^agent:[^:]+:main$/.test(key), DAY = 86400_000;
 const flag = (v) => { if (typeof v !== "boolean") throw new Error("That change isn't valid"); return v; };
@@ -51,7 +53,7 @@ export function modelsFor(list, session) {
   const models = (list?.models ?? []).filter((m) => m?.id && m.available !== false).slice(0, 60).map((m) => ({ id: `${m.provider}/${m.id}`, name: String(m.name ?? m.id).slice(0, 60), by: m.providerName ?? m.provider,
     levels: (m.thinkingLevels ?? []).map((l) => ({ id: l.id, name: level(l.id) })), usual: m.thinkingDefault ?? null, ...(m.tags?.includes("default") ? { usualModel: true } : {}), ...(m.recommended ? { good: true } : {}) }));
   const now = session?.model ? `${session.modelProvider}/${session.model}` : null, inUse = models.find((m) => m.id === now) ?? models.find((m) => m.usualModel);
-  return { models, model: session?.modelOverrideSource ? now : null, using: inUse?.id ?? now, usingName: inUse?.name ?? session?.modelDisplayName ?? session?.model ?? null, think: session?.thinkingLevel ?? null, usualThink: session?.thinkingDefault ?? inUse?.usual ?? null };
+  return { models, model: session?.modelOverrideSource ? now : null, using: inUse?.id ?? now, usingName: inUse?.name ?? session?.modelDisplayName ?? session?.model ?? null, think: session?.thinkingLevel ?? null, usualThink: session?.thinkingDefault ?? inUse?.usual ?? null, memory: memoryOf(session) };
 }
 /** model null: OpenClaw's usual one. think null: the model's usual amount. */
 export function toModel({ model, think }, { models, using }) {

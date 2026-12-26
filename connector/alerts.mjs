@@ -18,7 +18,7 @@ export function createWatch(asked = new Set()) {
     if (view.link.kind !== "live") return []; // old news can't be trusted
     start ??= view.now;
     const out = [];
-    for (const n of view.needs) if (n.open && !told.has(n.id)) { told.add(n.id); const j = view.jobs.find((x) => x.key === n.sessionKey); out.push({ what: n.type, key: n.sessionKey ?? "", agent: j?.agent.name ?? "OpenClaw", chat: j?.title, said: n.type === "question" ? n.questions?.[0]?.text : null, until: n.expiresAt }); }
+    for (const n of view.needs) if (n.open && !told.has(n.id)) { told.add(n.id); const j = view.jobs.find((x) => x.key === n.sessionKey); out.push({ what: n.type, id: n.id, key: n.sessionKey ?? "", agent: j?.agent.name ?? "OpenClaw", chat: j?.title, said: n.type === "question" ? n.questions?.[0]?.text : null, until: n.expiresAt }); }
     for (const j of view.jobs) {
       const fresh = (j.mark ?? 0) > (replies.get(j.key) ?? start + clockOffset) + SPARE, broke = j.kind === "failed" && (j.endedAt ?? 0) > (failures.get(j.key) ?? start) + SPARE;
       if (!["done", "failed", "stopped"].includes(j.kind) || (!fresh && !broke)) continue; // still going, or nothing new

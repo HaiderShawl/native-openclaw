@@ -11,7 +11,7 @@ The second one shows a code to scan in the app. It works once and lasts 10 minut
 
 ## What it can do
 
-A connected phone can read your chats, send messages, stop jobs, manage chats and scheduled tasks, and answer approvals and questions. The add-on asks OpenClaw for four permissions: read, write, approvals and questions. It never asks for admin access.
+A connected phone can read your chats, send messages, stop jobs, manage chats and scheduled tasks, and answer approvals and questions. It can also see what your agents use and cost. The add-on asks OpenClaw for four permissions: read, write, approvals and questions. It never asks for admin access.
 
 To see which phones are connected: `openclaw native-agents status`.
 
@@ -19,13 +19,14 @@ To see which phones are connected: `openclaw native-agents status`.
 
 - Messages are locked on one end and unlocked on the other, using keys made when you scan the code. The mailbox passes them on and stores none of them. It can see which devices talk, when, and how big the messages are.
 - If you turn alerts on, they go through Expo and Apple. A chat's name and the start of a message are included only if your phone shows previews.
+- Lock Screen progress goes through the mailbox and Apple, locked with a key that only your phone and your computer have.
 
 ## What's in here
 
 - `addon/`: the OpenClaw add-on
 - `connector/`: talks to OpenClaw and carries out what a phone asks
 - `shared/`: locking, pairing and connecting
-- `relay/`: the mailbox, which runs on Cloudflare. `local.mjs` runs it on your own computer
+- `relay/`: the mailbox, which runs on Cloudflare. `local.mjs` runs it on your own computer. Lock Screen progress needs a key from Apple there (the `APNS_` settings), and stays off without one
 
 ## Build and test
 

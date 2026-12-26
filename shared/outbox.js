@@ -17,8 +17,9 @@ export class Outbox {
   }
   #put(items) { this.save(items); this.items = items; this.onChange?.(items); }
   #patch(id, p) { this.#put(this.items.map((i) => (i.id === id ? { ...i, ...p } : i))); }
-  add({ key, text, sid = null, id = newMessageId(), files }) {
-    this.#put([...this.items, { id, key, text, sid, ...(files?.length ? { files } : {}), at: this.now(), tried: false, state: "waiting", note: null }]); // throws if it can't be saved
+  /** how: "steer" or "followup", when the person chose what a busy agent does with it. Kept for every retry. */
+  add({ key, text, sid = null, id = newMessageId(), files, how }) {
+    this.#put([...this.items, { id, key, text, sid, ...(files?.length ? { files } : {}), ...(how ? { how } : {}), at: this.now(), tried: false, state: "waiting", note: null }]); // throws if it can't be saved
     return id;
   }
   /** Only a message that never left the phone, or was refused, can be taken back. */

@@ -28,6 +28,7 @@ const wait = async (fn, ms = 8000) => { const end = Date.now() + ms; for (;;) { 
 let tool, toolOptions;
 let cron = [{ id: "j1", name: "News", schedule: { kind: "every", everyMs: 3600_000 }, payload: { kind: "agentTurn", message: "Hi" }, enabled: true }];
 let chat = []; const BIG = crypto.randomBytes(1_000_003), downloads = [];
+let older = false; // an OpenClaw from before a message could say when it should be read
 let web, relay, gateway, calls = [], connects = [], sockets = new Set(), service, methods = {}, dir, start;
 const row = { key: "agent:main:main", sessionId: "s1", hasActiveRun: false, status: "done", lastActivityAt: Date.now() };
 before(async () => {
@@ -45,11 +46,14 @@ before(async () => {
       if (m.method === "question.list") return ok({ questions: [] });
       if (/approval\.list$/.test(m.method)) return ok([]);
       if (m.method === "agents.list") return ok({ agents: [{ id: "main", name: "main" }] });
+      if (m.method === "chat.send" && older && "queueMode" in m.params) return ws.send(JSON.stringify({ type: "res", id: m.id, ok: false, error: { code: "INVALID_REQUEST", message: "invalid chat.send params: at root: unexpected property 'queueMode'" } }));
       if (m.method === "chat.send") return ok({ status: "started" });
       if (m.method === "sessions.patch") return m.params.label === "Taken" ? ws.send(JSON.stringify({ type: "res", id: m.id, ok: false, error: { code: "INVALID_REQUEST", message: "label already in use: Taken" } })) : ok({ ok: true });
       if (m.method === "sessions.search") return ok({ results: [{ sessionKey: row.key, messageId: "m1", role: "assistant", timestamp: Date.now(), snippet: "Eleven lemons" }, { sessionKey: "agent:main:secret", messageId: "m2", role: "user", timestamp: 1, snippet: "lemons" }] });
       if (m.method === "models.list") return ok({ models: [{ id: "a", provider: "p", name: "A", tags: ["default"], thinkingLevels: [{ id: "low" }] }] });
-      if (m.method === "sessions.describe") return ok({ session: { model: "a", modelProvider: "p" } });
+      if (m.method === "sessions.describe") return ok({ session: { model: "a", modelProvider: "p", totalTokens: 50, contextTokens: 200 } });
+      if (m.method === "sessions.usage") return ok({ totals: { totalTokens: 9, totalCost: 0.5 }, aggregates: { byModel: [{ provider: "p", model: "a", totals: { totalTokens: 9, totalCost: 0.5 } }] } });
+      if (m.method === "usage.status") return ok({ providers: [{ provider: "p", accountEmail: "me@example.com", windows: [{ label: "5h", usedPercent: 9 }] }] });
       if (m.method === "cron.list") return ok({ jobs: cron });
       if (m.method === "cron.remove") { cron = []; return ws.send(JSON.stringify({ type: "res", id: m.id, ok: false, error: { code: "UNAVAILABLE", message: "removed, but session cleanup failed: missing scope: operator.admin" } })); }
       if (m.method === "artifacts.list") return ok({ artifacts: [{ id: "big", title: "Report.pdf", mimeType: "application/pdf", sizeBytes: BIG.length, messageSeq: 2, download: { mode: "url" } }, { id: "small", title: "note.txt", mimeType: "text/plain", sizeBytes: 5, messageSeq: 5, download: { mode: "bytes" } }] });
@@ -175,7 +179,7 @@ test("a file reaches the phone whole, in pieces, and only from OpenClaw itself",
 test("photos and files from the phone reach OpenClaw whole and once, and other changes go through", async () => {
   let p; const size = 2_000_017, data = crypto.randomBytes(size), PART = 180_000, before = () => calls.filter(([m]) => m === "chat.send").length, n = before();
   try {
-    p = new Phone(await pair((await methods["native-agents.pair"]()).code, "Sender")).start(); await wait(() => p.state.view); assert.equal(p.state.view.v, 4); await wait(async () => (await status()).openclaw === "Connected");
+    p = new Phone(await pair((await methods["native-agents.pair"]()).code, "Sender")).start(); await wait(() => p.state.view); assert.equal(p.state.view.v, 6); await wait(async () => (await status()).openclaw === "Connected");
     const key = row.key, m = { id: "9a".repeat(16), key, text: "", files: [{ id: "7b".repeat(16), name: "scan.pdf", type: "application/pdf", size }] };
     const first = await p.ask("send", m); assert.equal(first.state, "missing"); assert.equal(before(), n); const need = first.need[m.files[0].id]; assert.equal(need.length, 12);
     await Promise.all(need.map((part) => p.ask("put", { id: m.files[0].id, part, data: data.subarray(part * PART, (part + 1) * PART).toString("base64url") })));
@@ -183,10 +187,23 @@ test("photos and files from the phone reach OpenClaw whole and once, and other c
     assert.equal((await p.ask("send", { ...m, tried: true })).state, "sent"); assert.equal(before(), n + 1); // a repeat doesn't ask for the file again, or send twice
     await assert.rejects(p.ask("put", { id: "00".repeat(16), part: 0, data: "aa" }), /sent again/); assert.equal((await p.ask("send", { ...m, id: "8a".repeat(16), files: [{ ...m.files[0], size: 99e6 }] })).state, "failed");
     await p.ask("manage", { key, color: "red" }); assert.deepEqual(calls.at(-1), ["sessions.patch", { key, color: "red" }]); await assert.rejects(p.ask("manage", { key: "agent:main:other", color: "red" }), /no longer listed/); await assert.rejects(p.ask("manage", { key, name: "x" }), /keeps the agent's name/);
-    assert.deepEqual((await p.ask("search", { query: "lemons" })).map((r) => r.id), ["m1"]); assert.equal((await p.ask("models", { key })).usingName, "A");
+    assert.deepEqual((await p.ask("search", { query: "lemons" })).map((r) => r.id), ["m1"]); assert.equal((await p.ask("models", { key })).usingName, "A"); assert.deepEqual((await p.ask("models", { key })).memory, { used: 50, size: 200 });
+    const used = await p.ask("usage", { days: 7, zone: "Europe/Paris" }); assert.equal(used.cost, 0.5); assert.equal(used.models[0].name, "A"); assert.equal(used.plans[0].windows[0].used, 9); assert.ok(!JSON.stringify(used).includes("example.com")); await assert.rejects(p.ask("usage", { days: 3 }), /isn't available/);
     assert.equal((await p.ask("tasks"))[0].name, "News"); assert.deepEqual(await p.ask("task", { id: "j1", do: "delete" }), []); await assert.rejects(p.ask("task", { id: "j1", do: "run" }), /no longer there/);
   } finally { p?.stop(); await methods["native-agents.remove"]({ id: (await status()).phones.find((x) => x.name === "Sender")?.id }).catch(() => {}); }
   assert.deepEqual(stray, []);
+});
+test("words reach the phone as they're written, without the chat list being sent each time, and a message can wait its turn", async () => {
+  let p; const event = (payload) => { for (const w of sockets) w.send(JSON.stringify({ type: "event", event: "chat", payload: { sessionKey: row.key, runId: "r9", ...payload } })); }, got = [], sent = () => calls.filter(([m]) => m === "chat.send").map(([, v]) => v);
+  try {
+    p = new Phone(await pair((await methods["native-agents.pair"]()).code, "Reader")).start(); await wait(async () => p.state.view && (await status()).openclaw === "Connected"); let updates = 0; p.onChange = () => { updates++; };
+    p.watch(row.key, (w) => got.push(w)); await wait(() => got.length); assert.deepEqual(got, [null]);
+    event({ state: "delta", replace: true, deltaText: "One", message: { role: "assistant", content: [{ type: "text", text: "One" }] } }); for (let i = 0; i < 30; i++) { event({ state: "delta", deltaText: ` ${i}` }); await new Promise((r) => setTimeout(r, 40)); }
+    await wait(() => got.at(-1)?.text.endsWith(" 29")); assert.match(got.at(-1).text, /^One 0 1 2/); assert.ok(got.length <= 6, `${got.length} parts`); assert.ok(updates <= 2, `${updates} list updates`);
+    event({ state: "final" }); await wait(() => got.at(-1) === null);
+    const m = { id: "3c".repeat(16), key: row.key, text: "Later please", how: "followup" }; assert.equal((await p.ask("send", m)).state, "sent"); assert.equal(sent().at(-1).queueMode, "followup");
+    older = true; const n = sent().length; assert.equal((await p.ask("send", { ...m, id: "4d".repeat(16) })).state, "sent"); assert.equal(sent().length, n + 2); assert.ok(!("queueMode" in sent().at(-1))); assert.equal(sent().at(-1).idempotencyKey, "4d".repeat(16));
+  } finally { older = false; p?.stop(); await methods["native-agents.remove"]({ id: (await status()).phones.find((x) => x.name === "Reader")?.id }).catch(() => {}); }
 });
 test("the draft tool only shows a draft, and isn't offered in chats held in another app", async () => {
   assert.equal(tool({ deliveryContext: { channel: "telegram" } }), null); assert.equal(tool({ messageChannel: "whatsapp" }), null);

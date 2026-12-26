@@ -11,6 +11,9 @@ import { checkFiles, createInbox } from "./incoming.mjs";
 import { found, modelsFor, toModel, toPatch, whyNot } from "./manage.mjs";
 import { fromApproval, fromQuestion, outcome, toCall } from "./needs.mjs";
 import { filesTitle, sendOutcome, stopOutcome, titleFrom, toSend, toStop } from "./outgoing.mjs";
+import { createTracks, stepNow } from "./progress.mjs";
+import { usageCall, usageFor } from "./usage.mjs";
+import { createWords } from "./words.mjs";
 import { agentOf, needsTitle, titleOf, view, whyLost } from "./status.mjs";
 import { fitTasks, fromTask, toTask } from "./tasks.mjs";
 
@@ -24,8 +27,8 @@ const device = loadDevice(dir);
 const started = Date.now();
 const link = { state: "connecting", lastHeardAt: null };
 let rows = new Map(), clockOffset = 0, gw = null, retry = null, delay = 1000, stopping = false, starting = false;
-const needs = new Map(), recent = [], signals = new Map();
-const sending = new Map(), begun = new Set(), names = new Map(), emojis = new Map();
+const needs = new Map(), recent = [], signals = new Map(), words = createWords();
+const sending = new Map(), begun = new Set(), names = new Map(), emojis = new Map(), tracks = createTracks(); // tracks: how far each busy chat is
 // Names we worked out for chats started in the app, kept so a restart doesn't turn them all into "New chat".
 const TITLES = titlesFile;
 const titles = new Map((() => { try { return Object.entries(JSON.parse(fs.readFileSync(TITLES, "utf8"))); } catch { return []; } })());
@@ -87,11 +90,17 @@ async function connect() {
         if (p.reason === "delete" || p.session.archived === true) rows.delete(p.session.key);
         else rows.set(p.session.key, { ...rows.get(p.session.key), ...p.session });
       }
+      const writing = event === "chat" && p.state === "delta" || event === "agent" && p.stream === "assistant";
+      if (event === "chat" && key && words.take(key, p)) host?.words(key);
+      if (key && event === "session.tool" && p.data?.phase === "start") tracks.did(key, stepNow(p.data.name));
+      if (key && event === "chat" && p.state === "delta" && tracks.did(key, "Writing", tracks.get(key)?.doing !== "Writing")) host?.changed();
+      if (key && event === "progressCard.changed") me.request("progressCard.get", { sessionKey: key }, ANSWER_MS).then((r) => { tracks.card(key, r?.card); host?.changed(); }, () => {});
+      if (key && event === "chat" && ["final", "aborted", "error"].includes(p.state)) tracks.over(key);
       if (trace) log("event:", event, key ?? "", p.reason ?? "", p.session ? JSON.stringify(pick(p.session)) : "");
-      if (key) push();
+      if (key && !writing) push(); // words arrive many times a second and change nothing in the list; the next regular update carries the time
     },
     onClose: (info) => {
-      clearTimeout(poll); if (gw === me) gw = null;
+      clearTimeout(poll); if (gw === me) gw = null; for (const k of words.clear()) host?.words(k); tracks.clear();
       const e = info.error;
       if (e?.code === "PAIRING_REQUIRED" || e?.code === "NOT_PAIRED") setLink("pairing", e.requestId ? `Request ${e.requestId}` : null);
       else if (e?.code && e.code !== "UNAVAILABLE") setLink("blocked", `${e.code}: ${e.message}`);
@@ -197,9 +206,9 @@ const filled = (k, r) => { const f = onlyFiles.get(k), t = titles.get(k); return
 const shown = (from) => view({ link, rows: new Map([...from].map(([k, r]) => [k, filled(k, r)])), signals, needs, names, emojis, now: Date.now(), clockOffset });
 const current = () => ({ recent, ...(moreChats ? { more: MAX_CHATS } : {}), ...shown(rows) });
 // Phones reach us through the relay. With no relay set, only the local page works.
-const host = relay ? createHost({ relay, publicRelay, file: path.join(dir, "host.json"), computer, log, getView: current,
+const host = relay ? createHost({ relay, publicRelay, file: path.join(dir, "host.json"), computer, log, getView: current, getTrack: tracks.get, getWords: (key) => (rows.has(key) || begun.has(key) ? words.get(key) : null),
   actions: { answer, send, stop: ({ key }) => stopJob(String(key)), history: ({ key, count, around, before }) => history(String(key), count, around, before), files: ({ key }) => files(String(key)), file: ({ key, id, part }) => (usable(String(key)), fetcher.part(String(key), id, part)),
-    put: (v) => inbox.put(v), manage, archived, search, models: ({ key }) => models(String(key)), model: setModel, tasks, task } }) : null;
+    put: (v) => inbox.put(v), manage, archived, search, models: ({ key }) => models(String(key)), model: setModel, tasks, task, usage } }) : null;
 const fetcher = createFetcher({ url, request: (...a) => gw.request(...a) });
 const inbox = createInbox(), delivered = new Set();
 let away = new Map(); // archived chats, as last looked up
@@ -236,7 +245,9 @@ async function send(m) {
     const need = inbox.missing(files); if (need) return { state: "missing", need };
     call[1].attachments = inbox.attachments(files);
   }
-  const job = gw.request(call[0], call[1], files.length ? 60_000 : 12_000).then((r) => sendOutcome(r), (e) => sendOutcome(null, e))
+  const ms = files.length ? 60_000 : 12_000, go = () => gw.request(call[0], call[1], ms);
+  // An older OpenClaw doesn't know this detail and refuses the whole message, before doing anything. Then its own setting decides.
+  const job = go().catch((e) => { if (!call[1].queueMode || !e.info || !/queueMode/.test(e.message) || !gw) throw e; delete call[1].queueMode; return go(); }).then((r) => sendOutcome(r), (e) => sendOutcome(null, e))
     .then((r) => { log("message:", m.id.slice(0, 8), m.tried ? "(retry)" : "", r.state, r.message ?? ""); if (r.state === "sent") { begun.add(m.key); asked.add(m.key); if (files.length) { inbox.drop(files); delivered.add(m.id); if (delivered.size > 500) delivered.delete(delivered.values().next().value); } } return r; })
     .finally(() => { sending.delete(m.id); push(); });
   sending.set(m.id, job);
@@ -280,6 +291,13 @@ async function models(key) {
 async function setModel({ key, model, think }) {
   const now = await models(String(key)); await change("sessions.patch", { key: String(key), ...toModel({ model, think }, now) });
   return models(String(key));
+}
+async function usage(v) {
+  const g = need(), call = usageCall(v);
+  // Adding up a month can take OpenClaw a while the first time.
+  const sum = g.request("sessions.usage", call, 40_000).catch((e) => { if (!e.info || !call.timeZone) throw e; return g.request("sessions.usage", { range: call.range, limit: 1 }, 40_000); }); // an older one doesn't know time zones
+  const [res, plans, list] = await Promise.all([sum.catch((e) => { throw e.info ? new Error(`OpenClaw couldn't add this up: ${e.message}`) : e; }), g.request("usage.status", {}, 12_000).catch(() => null), g.request("models.list", { view: "configured" }, 12_000).catch(() => null)]);
+  return usageFor(res, plans, new Map((list?.models ?? []).map((m) => [`${m.provider}/${m.id}`, m.name])), clockOffset);
 }
 const jobsAt = async () => (await need().request("cron.list", { includeDisabled: true, limit: 200 }, 12_000)).jobs ?? [];
 // Results land in the chat a task belongs to, or in a chat of its own.
