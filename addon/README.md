@@ -4,12 +4,15 @@ Chat with your OpenClaw agents from your phone.
 
 ## Set up
 
-On the computer where OpenClaw runs:
+1. On your iPhone, get the Native app: [testflight.apple.com/join/eEfVgmgx](https://testflight.apple.com/join/eEfVgmgx)
+2. On the computer where OpenClaw runs:
 
-    openclaw plugins install @haidershawl/native
-    openclaw native-agents pair
+       openclaw plugins install @haidershawl/native
+       openclaw native-agents pair
 
-Then scan the code with the Native app. The code works once and lasts 10 minutes. Needs OpenClaw 2026.11.34 or newer.
+3. Scan the code with the app. The code works once and lasts 10 minutes.
+
+Needs OpenClaw 2026.11.34 or newer. No OpenClaw yet? Tap "Try the demo" in the app.
 
 ## What you can do
 

@@ -2,6 +2,8 @@
 
 Chat with your OpenClaw agents from your phone. This is the source of the add-on and of the mailbox it uses.
 
+Get the app for iPhone: [testflight.apple.com/join/eEfVgmgx](https://testflight.apple.com/join/eEfVgmgx)
+
 On the computer where OpenClaw runs:
 
     openclaw plugins install @haidershawl/native
