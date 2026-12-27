@@ -74,7 +74,7 @@ export function createHost({ relay, publicRelay = relay, file = DEFAULT_FILE, co
     catch (e) { if (!e.tooBig) throw e; log("answer too big to send:", v.type); say(phone, { type: "reply", re: m.id, ok: false, message: "That's too big to show on the phone" }); }
     if (v.type === "leave") { log("left:", phone.name); remove(phone.sign); }
   }
-  function remove(id) { const p = me.phones.find((x) => x.sign === id); if (p) progress.drop(p); me.phones = me.phones.filter((p) => p.sign !== id); live.delete(id); recent.delete(id); save(); allow(); changed(); }
+  function remove(id) { const p = me.phones.find((x) => x.sign === id); if (p) progress.leave(p); me.phones = me.phones.filter((p) => p.sign !== id); live.delete(id); recent.delete(id); save(); allow(); changed(); }
   function dropOther(phone, id) {
     const p = me.phones.find((x) => x.sign === id); if (!p) throw new Error("That phone is no longer connected");
     if (p === phone) throw new Error("To disconnect this phone, use Disconnect this phone");
@@ -160,7 +160,7 @@ export function createHost({ relay, publicRelay = relay, file = DEFAULT_FILE, co
     // The same phone pairing again takes its old place. When the list is full, the phone that's been away longest makes room.
     const out = new Set(device ? me.phones.filter((p) => p.device === device) : []); for (const p of idle()) { if (me.phones.length - out.size < MAX_PHONES) break; out.add(p); }
     if (me.phones.length - out.size >= MAX_PHONES) return log("pairing refused: too many phones");
-    me.phones = me.phones.filter((p) => !out.has(p)); for (const p of out) { progress.drop(p); live.delete(p.sign); recent.delete(p.sign); log("made room by removing:", p.name); }
+    me.phones = me.phones.filter((p) => !out.has(p)); for (const p of out) { progress.leave(p); live.delete(p.sign); recent.delete(p.sign); log("made room by removing:", p.name); }
     me.phones.push(phone); save(); allow(); live.set(phone.sign, { s: v.s, h: randomId(), seen: 0, n: 0 });
     log("paired:", phone.name); say(phone, { type: "paired", computer }); changed();
     for (const p of me.phones) if (p !== phone && p.push) sendPush(newPhonePush(p.push), { log }).catch((e) => log("alert failed:", e.message));

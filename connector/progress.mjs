@@ -1,6 +1,8 @@
 // Progress on the iPhone's Lock Screen: what it says, how it's locked, and what its buttons may do.
 // Updates travel through the mailbox and Apple, and neither can read them: the phone makes a new key for each one and sends it here locked.
 import crypto from "node:crypto";
+import { snip } from "./alerts.mjs";
+import { SILENT } from "./history.mjs";
 
 const LONGEST = 8 * 3600_000; // iPhone takes it off the Lock Screen after this long
 const SETTLE = 4000; // a finished chat may start on the next message at once
@@ -56,7 +58,15 @@ export function placeOf(track, since) {
   return { f: two((done + (left ? (count ? 0 : 0.15 + 0.7 * some) : 0)) / total), doing: t.doing, step: left ? step : null, sub: count ? `${done} of ${total} done` : `Step ${Math.min(done + 1, total)} of ${total}`, ...(!count && total <= 8 ? { seg: total } : {}) };
 }
 /** What can be answered right there. A Lock Screen has room for only a few lines, so only something that surely fits whole gets an Approve button. The rest opens the app. */
-const fits = (t, wide) => (/^[\x20-\x7e]*$/.test(t) ? Math.ceil(t.length / wide) : 99), ROOM = [34, 14, 9]; // ROOM: the longest answer, with one, two or three side by side
+/** How many lines a text takes. An iPhone moves a whole word to the next line, and may also break after a slash, a dash or the like. We can't know which, so the worst of them counts. */
+const BREAKS = [/\s/, /[\s/]/, /[\s-]/, /[\s/-]/, /[^\w]/];
+function linesOf(text, wide, stop) {
+  let n = 1, col = 0, word = 0; // col: how full the line is, spaces included. word: what can't be split from here on
+  const put = () => { if (!word) return; if (col && col + word > wide) { n++; col = 0; } n += Math.ceil(word / wide) - 1; col += word - (Math.ceil(word / wide) - 1) * wide; word = 0; };
+  for (const c of text) if (/\s/.test(c)) { put(); if (++col > wide) { n++; col = 1; } } else { word++; if (stop.test(c)) put(); }
+  put(); return n;
+}
+const fits = (t, wide) => (!t ? 0 : /^[\x20-\x7e]*$/.test(t) ? Math.max(...BREAKS.map((b) => linesOf(t, wide, b))) : 99), ROOM = [34, 14, 9]; // ROOM: the longest answer, with one, two or three side by side
 export function askOf(n, preview) {
   if (n.type === "approval") {
     const facts = new Map(n.facts ?? []), plain = [...facts.keys()].every((k) => ["Runs on", "Folder", "Program"].includes(k)) && !n.detail && ["gateway", "sandbox", undefined].includes(facts.get("Runs on")), where = [...facts.values()].join(" · "), x = n.command ?? "";
@@ -66,13 +76,14 @@ export function askOf(n, preview) {
   const q = n.questions?.[0], most = ROOM[(q?.options.length ?? 0) - 1], whole = preview && n.questions?.length === 1 && !n.elsewhere && !n.detail && !q.multi && fits(q.text ?? "", 40) <= 2 && !!most && q.options.every((o) => o.label.length <= most && !o.description);
   return { p: "question", n: n.id, l: "Has a question for you", ...(preview && q ? { x: whole ? q.text : cut(q.text, 80) } : {}), ...(whole ? { o: q.options.map((o) => o.label), ok: true } : {}) };
 }
-/** One line for all the chats followed. What needs the person comes first, then what's still going, then how it ended.
+/** g: these are our own general words, not the agent's, so they may stay readable when the iPhone hides what's private.
+ *  One line for all the chats followed. What needs the person comes first, then what's still going, then how it ended.
  *  chats: [{ key, at }], at being when following began. Returns { s, over }: over once nothing is going on any more. */
 export function progressOf(view, chats, { preview, track = () => null, now }) {
   const found = chats.map((c) => {
     const j = view.jobs.find((x) => x.key === c.key), need = view.needs.find((n) => n.sessionKey === c.key && n.open !== false && n.expiresAt > now);
     if (need) return { rank: 0, j, key: c.key, need };
-    if (!j) return { rank: now - c.at < GRACE ? 1 : 9, key: c.key, at: c.at };
+    if (!j) return { rank: view.link.kind !== "live" || now - c.at < GRACE ? 1 : 9, key: c.key, at: c.at }; // without contact, a chat that isn't listed may still be there
     if (["working", "queued", "quiet", "unsure"].includes(j.kind)) return { rank: 1, j, key: c.key, at: j.endedAt >= j.startedAt ? c.at : j.startedAt }; // just started: OpenClaw still gives the times of the run before
     if ((j.endedAt ?? 0) < c.at - 1500 && now - c.at < GRACE) return { rank: 1, j, key: c.key, at: c.at };
     return { rank: j.kind === "failed" ? 2 : 3, j, key: c.key, at: j.endedAt };
@@ -82,9 +93,9 @@ export function progressOf(view, chats, { preview, track = () => null, now }) {
   const busy = found.filter((f) => f.rank === 1).length;
   if (top.need) return { s: { ...base, ...askOf(top.need, preview) }, over: false };
   const place = placeOf(track(key), top.at ?? 0), doing = place.doing ?? "Working on it", step = preview && place.step ? cut(place.step, 60) : null, why = view.link.kind !== "live" ? "Can't reach OpenClaw right now" : j?.kind === "queued" ? "Waiting to start" : null, sub = [place.sub, !why && step && place.doing].filter(Boolean).join(" · ");
-  if (top.rank === 1) return { s: { ...base, p: "work", l: why ?? step ?? doing, f: place.f, ...(place.seg ? { seg: place.seg } : {}), ...(sub ? { sub } : {}), ...(top.at ? { at: Math.round(top.at) } : {}), ...(j?.canStop ? { stop: Math.round(top.at ?? 0) } : {}), ...(busy > 1 ? { m: busy - 1 } : {}) }, over: false };
-  const failed = j.kind === "failed", stopped = j.kind === "stopped";
-  return { s: { ...base, p: failed ? "failed" : stopped ? "stopped" : "done", l: failed ? "Couldn't finish" : stopped ? "Stopped" : (preview && j.preview ? cut(j.preview, 140) : "Finished") }, over: true };
+  if (top.rank === 1) return { s: { ...base, p: "work", l: why ?? step ?? doing, ...(why || !step ? { g: true } : {}), f: place.f, ...(place.seg ? { seg: place.seg } : {}), ...(sub ? { sub } : {}), ...(top.at ? { at: Math.round(top.at) } : {}), ...(j?.canStop ? { stop: Math.round(top.at ?? 0) } : {}), ...(busy > 1 ? { m: busy - 1 } : {}) }, over: false };
+  const failed = j.kind === "failed", stopped = j.kind === "stopped", said = preview && !SILENT.test(j.preview ?? "") ? snip(j.preview) : "";
+  return { s: { ...base, p: failed ? "failed" : stopped ? "stopped" : "done", l: failed ? "Couldn't finish" : stopped ? "Stopped" : said || "Finished" }, over: true };
 }
 
 /** Follows it for every phone. phones(): the paired ones, each keeping its own in phone.lock. say(phone, value): straight to an open app.
@@ -93,15 +104,20 @@ export function createProgress({ phones, save, say, apple, taps, getView, track,
   const last = new Map(), timers = new Map(); // by its ID. last: { text, at, sent }
   const ids = () => phones().flatMap((p) => p.lock?.id ?? []);
   const drop = (phone) => { const id = phone.lock?.id; if (!id) return; clearTimeout(timers.get(id)); timers.delete(id); last.delete(id); delete phone.lock; save(); taps(ids()); };
+  /** Takes it off the Lock Screen when there's nothing left to tell: the chat is gone, the phone was removed, or it has been there too long. Also through Apple, because the app may be closed. */
+  const leave = (phone) => {
+    const l = phone.lock; if (!l) return; let was = {}; try { was = JSON.parse(last.get(l.id)?.text ?? "{}"); } catch {}
+    send(phone, { k: was.k ?? l.chats.at(-1)?.key ?? "", a: was.a ?? "OpenClaw", ...(was.i ? { i: was.i } : {}), p: "stopped", l: "Stopped" }, true, true, false, true); drop(phone);
+  };
   const later = (phone, ms) => { const { id } = phone.lock; clearTimeout(timers.get(id)); const t = setTimeout(() => { timers.delete(id); if (phone.lock?.id === id) look(phone); }, ms); t.unref?.(); timers.set(id, t); };
   const now = (l) => { const at = Date.now(); return progressOf(getView(), l.chats, { preview: l.preview, track, now: at }); };
-  /** Each update carries a later time than the one before, because iPhone ignores older ones. */
-  function wrap(l, s) { const m = last.get(l.id) ?? {}; m.t = Math.max(Math.floor(Date.now() / 1000), (m.t ?? 0) + 1); last.set(l.id, m); return { t: m.t, s: lock({ ...s, t: m.t }, l.k, l.id, "down") }; }
+  /** Each update carries a later time than the one before, because iPhone ignores older ones. ahead: how far the phone's clock is ahead of ours, since it started with its own time. */
+  function wrap(l, s) { const m = last.get(l.id) ?? {}; m.t = Math.max(Math.ceil(Date.now() / 1000 + (l.ahead ?? 0)), (m.t ?? 0) + 1); last.set(l.id, m); return { t: m.t, s: lock({ ...s, t: m.t }, l.k, l.id, "down") }; }
   /** ring: with a sound, and only through Apple. Had the app shown it first, iPhone would skip this one as old, and stay silent. Resolves to whether Apple took it. */
   const send = (...a) => deliver(...a).catch((e) => { log("couldn't update a lock screen:", e.message); return false; }); // never throws: this runs inside OpenClaw
-  async function deliver(phone, s, end, high, ring = false) {
-    const l = phone.lock, { t, s: sealed } = wrap(l, s), stay = last.get(l.id).rang ? LONG : SHORT;
-    if (!ring) say(phone, { type: "progress", id: l.id, data: sealed, t, end, ...(end ? { stay } : {}) }); // not "s": every message to a phone already has one
+  async function deliver(phone, s, end, high, ring = false, now = false) {
+    const l = phone.lock, { t, s: sealed } = wrap(l, s), stay = now ? 0 : last.get(l.id).rang ? LONG : SHORT; // now: take it away at once
+    if (!ring) say(phone, { type: "progress", id: l.id, ...(now ? {} : { data: sealed }), t, end, ...(end ? { stay } : {}) }); // not "s": every message to a phone already has one
     if (!l.token) return false;
     const { token } = l;
     return apple({ to: token, env: l.env, event: end ? "end" : "update", s: sealed, at: t, stale: t + STALE, ...(end ? { gone: t + stay } : {}), high, ...(ring ? { ring } : {}) }).then((r) => {
@@ -112,13 +128,14 @@ export function createProgress({ phones, save, say, apple, taps, getView, track,
   }
   /** Sends what changed, if anything, and sets when to look again. */
   function look(phone) {
-    const l = phone.lock; if (!l) return; const t = Date.now(); if (t - l.at > LONGEST) return drop(phone);
+    const l = phone.lock; if (!l) return; const t = Date.now(); if (t - l.at > LONGEST) return leave(phone);
+    const seen = getView(); if (seen.link.kind !== "live" && !seen.jobs.length) return later(phone, gap); // OpenClaw just started and its chats aren't read yet, so nothing is known
     const { s, over } = now(l), m = last.get(l.id) ?? {}; last.set(l.id, m);
     if (over) {
       const wait = m.rang ? settle * 2 : settle; // once it ends it leaves the Dynamic Island, so give it time to be seen there
       m.over ??= t; if (t - m.over < wait) return later(phone, wait - (t - m.over) + 20);
-      if (s) send(phone, s, true, true); else say(phone, { type: "progress", id: l.id, end: true });
-      return drop(phone);
+      if (!s) return leave(phone);
+      send(phone, s, true, true); return drop(phone);
     }
     m.over = m.rang = undefined;
     const text = JSON.stringify(s), phase = `${s.p}|${s.n ?? ""}|${s.k}`, turn = phase !== m.phase, since = t - (m.sent ?? 0);
@@ -129,7 +146,7 @@ export function createProgress({ phones, save, say, apple, taps, getView, track,
   }
   const all = () => { for (const p of phones()) if (p.lock) try { look(p); } catch (e) { log("couldn't update a lock screen:", e.message); } };
   return {
-    changed: all, drop,
+    changed: all, leave,
     /** Makes the Lock Screen itself tell the person, instead of a notification next to it that says the same.
      *  Null when it isn't showing this. Otherwise resolves to whether Apple took it; when not, a notification is still needed. */
     ring(phone, { what, id, key }) {
@@ -139,7 +156,7 @@ export function createProgress({ phones, save, say, apple, taps, getView, track,
       return send(phone, s, false, true, true).then((ok) => { if (!ok) { m.rang = false; delete m.text; if (phone.lock?.id === l.id) later(phone, gap); } return ok; }); // not taken: shown again without a sound
     },
     /** The mailbox may have forgotten which Lock Screens may send us button presses. */
-    sync() { for (const p of phones()) if (p.lock && Date.now() - p.lock.at > LONGEST) drop(p); taps(ids()); },
+    sync() { for (const p of phones()) if (p.lock && Date.now() - p.lock.at > LONGEST) leave(p); taps(ids()); },
     /** What a phone asks for: start one, follow another chat with it, give its address at Apple, or end it. */
     set(phone, v) {
       if (v.id === null) { drop(phone); return { on: false }; }
@@ -147,12 +164,13 @@ export function createProgress({ phones, save, say, apple, taps, getView, track,
       if (v.k !== undefined) { if (!isKey(v.k)) throw new Error("That isn't valid"); drop(phone); phone.lock = { id: v.id, k: v.k, at: Date.now(), chats: [], preview: v.preview === true }; }
       const l = phone.lock; if (l?.id !== v.id) return { on: false }; // it ended meanwhile, so the phone starts a new one
       if (typeof v.preview === "boolean") l.preview = v.preview;
+      if (Number.isFinite(v.now)) l.ahead = Math.min(86_400, Math.max(0, Math.ceil(v.now - Date.now() / 1000)));
       if (v.token !== undefined) { if (!isApple(v.token)) throw new Error("That isn't valid"); const m = last.get(l.id); if (m && l.token !== v.token) { delete m.text; delete m.sent; } l.token = v.token; l.env = v.env === "sandbox" ? "sandbox" : "production"; }
       if (typeof v.key === "string" && v.key.length <= 400) { l.chats = [...l.chats.filter((c) => c.key !== v.key), { key: v.key, at: Date.now() }].slice(-20); const m = last.get(l.id); if (m) m.over = undefined; }
       save(); taps(ids()); look(phone); return { on: true };
     },
     /** A button pressed on a Lock Screen. Only what is shown there right now can be answered, and only once. */
-    async tap(id, data) {
+    async tap(id, data) { // the answer can get lost on its way back, so what it shows is sent once more, through Apple
       const phone = phones().find((p) => p.lock?.id === id), l = phone?.lock, v = l && unlock(data, l.k, id, "up"); if (!v) return null;
       let reply;
       try {
@@ -169,7 +187,7 @@ export function createProgress({ phones, save, say, apple, taps, getView, track,
         }
         log("lock screen:", v.do); reply = { ok: true };
       } catch (e) { reply = { ok: false, message: String(e.message).slice(0, 120) }; }
-      if (phone.lock?.id === id) { const { s } = now(l); if (s) { const m = last.get(id); if (m) { m.text = JSON.stringify(s); m.sent = Date.now(); m.phase = `${s.p}|${s.n ?? ""}|${s.k}`; } reply.s = wrap(l, s).s; } }
+      if (phone.lock?.id === id) { const { s } = now(l); if (s) { const m = last.get(id); if (m) { const text = JSON.stringify(s); if (reply.ok || text !== m.text) { delete m.text; later(phone, gap); } m.sent = Date.now(); m.phase = `${s.p}|${s.n ?? ""}|${s.k}`; } reply.s = wrap(l, s).s; } }
       return lock(reply, l.k, id, "up-reply");
     },
     stop() { for (const t of timers.values()) clearTimeout(t); timers.clear(); },

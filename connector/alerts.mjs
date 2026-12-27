@@ -37,7 +37,7 @@ const PUSH = "https://exp.host/--/api/v2/push/send";
 export const isToken = (t) => typeof t === "string" && /^Expo(nent)?PushToken\[[\w-]{10,80}\]$/.test(t);
 /** The start of a message on one line, cut between words, without the marks used for bold, headings and code. */
 export function snip(text, max = 140) {
-  const s = String(text ?? "").replace(/```\w*|`|\*\*|__|^\s*(#{1,6}|>)\s+/gm, "").replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/\s+/g, " ").trim(), all = [...s];
+  const s = String(text ?? "").replace(/```\w*|`|\*\*|__|^\s*(#{1,6}|>)\s+/gm, "").replace(/!?\[([^\]]*)\]\([^)\s]*(\)|$)/g, "$1").replace(/(^|\s)#{2,6}\s+/g, "$1").replace(/\s+/g, " ").trim(), all = [...s];
   if (all.length <= max) return s;
   const cut = all.slice(0, max - 1).join(""), gap = cut.lastIndexOf(" ");
   return `${(gap > max / 2 ? cut.slice(0, gap) : cut).replace(/[\s,;:.–—-]+$/, "")}…`;

@@ -10,7 +10,8 @@ const settings = JSON.parse(fs.readFileSync(new URL("./wrangler.jsonc", import.m
 export async function startRelay({ port = 0, host = "127.0.0.1", dir, allowed = "*", blocked = "", limits = {}, apple = {}, script = (s) => s } = {}) {
   const temp = dir ? null : fs.mkdtempSync(path.join(os.tmpdir(), "mailbox-"));
   const out = await build({ entryPoints: [fileURLToPath(new URL("./mailbox.js", import.meta.url))], bundle: true, format: "esm", target: "es2023", external: ["cloudflare:*"], write: false });
-  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: script(out.outputFiles[0].text), compatibilityDate: settings.compatibility_date, host, port, log: new Log(LogLevel.ERROR),
+  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: script(out.outputFiles[0].text), compatibilityDate: settings.compatibility_date, host, port, log: new Log(LogLevel.ERROR), cf: false, // otherwise it looks up where this computer is and keeps that in a file
+   
     durableObjects: { ROOMS: { className: "Room", useSQLite: true }, APPLE: { className: "Apple", useSQLite: true } }, resourcePersistencePath: dir ?? temp, bindings: { ALLOWED_ROOMS: allowed, BLOCKED_ROOMS: blocked, ...apple },
     ratelimits: Object.fromEntries(settings.ratelimits.map((r) => [r.name, { namespace_id: r.namespace_id, simple: { ...r.simple, limit: limits[r.name] ?? r.simple.limit } }])) }));
   const url = await mf.ready;

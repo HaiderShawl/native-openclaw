@@ -23,6 +23,21 @@ test("Approve is offered only for a command that is shown whole", () => {
   const q = question().questions[0];
   for (const o of [{ elsewhere: true }, { detail: "More" }, { questions: [q, q] }, { questions: [{ ...q, multi: true }] }, { questions: [{ ...q, options: [] }] }, { questions: [{ ...q, options: [{ label: "x".repeat(40) }] }] }, { questions: [{ ...q, text: "w ".repeat(90) }] }]) assert.equal(askOf(question(o), true).ok, undefined);
 });
+test("a command counts as whole only when its lines fit the way an iPhone breaks them", () => {
+  const bare = (x, facts = []) => askOf(command({ command: x, facts }), true).ok, long = "rm -rf /srv/data/archive_of_all_photos_2024_2025 /srv/data/archive_of_all_videos_2024_2025 ~/Documents";
+  assert.equal(long.length < 3 * 38, true); assert.equal(bare(long), undefined); // few enough letters, but whole words need a fourth line
+  assert.equal(bare(`${"a".repeat(30)} ${"b".repeat(30)} ${"c".repeat(30)}`), true); assert.equal(bare(`${"a".repeat(20)} ${"b".repeat(20)} ${"c".repeat(20)} ${"d".repeat(20)}`), undefined);
+  assert.equal(bare(`x${"/" + "a".repeat(20)}${"/" + "b".repeat(20)}${"/" + "c".repeat(20)}${"/" + "d".repeat(20)}`), undefined); // a path may break at its slashes
+  assert.equal(bare("x".repeat(114)), true); assert.equal(bare("x".repeat(115)), undefined); assert.equal(bare(`ls${" ".repeat(200)}; rm x`), undefined); assert.equal(bare("git status && npm test"), true);
+  assert.equal(bare("npm test", [["Folder", `/home/${"a".repeat(30)}/${"b".repeat(30)}`]]), true); assert.equal(bare("npm test", [["Folder", `/${"a".repeat(30)}/${"b".repeat(30)}/${"c".repeat(30)}`]]), undefined);
+});
+test("the reply on a finished card reads like an alert, and the agent's own words are never marked as general", () => {
+  const now = Date.now(), chats = [{ key: KEY, at: now - 9000 }], end = (preview) => progressOf(view([job({ kind: "done", startedAt: now - 8000, endedAt: now, preview })]), chats, { preview: true, now }).s.l;
+  assert.equal(end("**Done!** I made `x` ## Next # 5"), "Done! I made x Next # 5"); assert.equal(end("See [the list](https://x.example/a/very/lo"), "See the list"); for (const x of ["NO_REPLY", "HEARTBEAT_OK", null, "``"]) assert.equal(end(x), "Finished", x); assert.equal([...end("word ".repeat(60))].length <= 140, true);
+  const at = (plan, o) => progressOf({ ...view([job({ startedAt: now })]), ...o }, chats, { preview: true, now, track: () => ({ at: now, doing: "Writing", acts: 1, plan: { ...plan, at: now } }) }).s;
+  for (const plan of [{ done: 3, total: 30, step: "Emailing Dr Smith", count: true }, { done: 1, total: 12, step: "Emailing Dr Smith" }, { done: 1, total: 3, step: "Emailing Dr Smith" }]) { const s = at(plan); assert.equal(s.l, "Emailing Dr Smith"); assert.equal(s.g, undefined); }
+  assert.equal(at({ done: 3, total: 3, step: null }).g, true); const off = at({ done: 1, total: 3, step: "Emailing Dr Smith" }, { link: { kind: "down" } }); assert.equal(off.g, true); assert.ok(!JSON.stringify(off).includes("Smith"));
+});
 test("what shows: needs you first, then working, then how it ended", () => {
   const now = Date.now(), chats = [{ key: KEY, at: now - 100_000 }, { key: "b", at: now - 100_000 }], see = (v, o) => progressOf(v, chats, { preview: true, now, ...o });
   const b = job({ key: "b", title: "Other" });
@@ -85,6 +100,31 @@ test("told once: the Lock Screen makes the sound for what it shows, and only for
   const end = r.pushed.at(-1); assert.equal(end.event, "end"); assert.equal(end.ring, undefined); assert.ok(end.gone - end.at > 3 * 3600 && end.gone - end.at < 4 * 3600); assert.equal(r.said.at(-1).stay, end.gone - end.at);
   assert.equal(r.p.ring(r.phone, { what: "reply", key: KEY }), null); // it's over
 });
+test("it leaves the Lock Screen when its chat is gone, also with the app closed", async (t) => {
+  const at = Date.now() - 100_000, follow = (r) => { r.p.set(r.phone, { id: r.id, k: r.k, key: KEY, preview: true }); r.p.set(r.phone, { id: r.id, token: "ab".repeat(32) }); r.phone.lock.chats[0].at = at; };
+  let r = rig(t); follow(r); await pause(100); r.o.v = view([]); r.p.changed(); await pause(120);
+  const end = r.pushed.at(-1); assert.equal(end.event, "end"); assert.equal(end.gone, end.at); assert.equal(r.shown().p, "stopped"); assert.equal(r.shown().a, "Atlas"); assert.equal(r.said.at(-1).end, true); assert.equal(r.said.at(-1).data, undefined); assert.equal(r.phone.lock, undefined); assert.deepEqual(r.taps(), []);
+  r = rig(t); follow(r); r.p.leave(r.phone); assert.equal(r.pushed.at(-1).event, "end"); assert.equal(r.phone.lock, undefined); const n = r.pushed.length; r.p.leave(r.phone); assert.equal(r.pushed.length, n); // the phone was removed
+  r = rig(t); follow(r); r.phone.lock.at = Date.now() - 9 * 3600_000; r.p.sync(); assert.equal(r.pushed.at(-1).event, "end"); assert.equal(r.phone.lock, undefined);
+});
+test("after OpenClaw restarts, a card is kept until the chats are read", async (t) => {
+  const r = rig(t, { ...view([]), link: { kind: "wait" } }), at = Date.now() - 600_000; r.phone.lock = { id: r.id, k: r.k, at, token: "ab".repeat(32), env: "production", preview: true, chats: [{ key: KEY, at }] };
+  r.p.sync(); r.p.changed(); await pause(250); assert.ok(r.phone.lock); assert.equal(r.pushed.length + r.said.length, 0);
+  r.o.v = view(); r.p.changed(); assert.equal(r.pushed.length, 1); assert.equal(r.shown().p, "work"); assert.equal(r.shown().a, "Atlas");
+  r.o.v = { ...view([job({ key: "b" })]), link: { kind: "down" } }; r.p.changed(); await pause(250); assert.ok(r.phone.lock); // contact lost: not listed isn't gone
+  r.o.v = view([job({ key: "b" })]); r.p.changed(); await pause(200); assert.equal(r.phone.lock, undefined); assert.equal(r.pushed.at(-1).event, "end");
+});
+test("updates are never older than what a phone with a fast clock put there itself", async (t) => {
+  const r = rig(t), fast = Date.now() / 1000 + 90; r.p.set(r.phone, { id: r.id, k: r.k, key: KEY, now: fast }); assert.ok(r.said[0].t >= fast); assert.ok(r.said[0].t < fast + 3);
+  r.p.set(r.phone, { id: r.id, token: "ab".repeat(32) }); await pause(100); assert.ok(r.pushed[0].at > r.said[0].t); assert.equal(r.shown().t, r.pushed[0].at);
+  for (const [now, ahead] of [[Date.now() / 1000 - 500, 0], [1e12, 86_400]]) { r.p.set(r.phone, { id: r.id, now }); assert.equal(r.phone.lock.ahead, ahead); } r.p.set(r.phone, { id: r.id, now: "x" }); assert.equal(r.phone.lock.ahead, 86_400);
+});
+test("an answer that gets lost on its way back is made up for through Apple", async (t) => {
+  const r = rig(t, view([job()], [command()])); r.p.set(r.phone, { id: r.id, k: r.k, key: KEY, preview: true }); r.p.set(r.phone, { id: r.id, token: "ab".repeat(32) }); await pause(100);
+  let n = r.pushed.length; assert.equal((await r.press({ do: "approve", n: "n1", x: "npm test" })).ok, true); await pause(160); assert.equal(r.pushed.length, n + 1); assert.equal(r.shown().p, "work");
+  n = r.pushed.length; await pause(160); assert.equal(r.pushed.length, n); // once is enough
+  assert.equal((await r.press({ do: "approve", n: "n1", x: "npm test" })).ok, false); await pause(160); assert.equal(r.pushed.length, n); // refused, and nothing changed: the reason stays readable
+});
 test("an address Apple no longer knows is forgotten", async (t) => {
   const r = rig(t); r.o.answer = { status: 410, reason: "Unregistered" }; r.p.set(r.phone, { id: r.id, k: r.k, key: KEY }); r.p.set(r.phone, { id: r.id, token: "ab".repeat(32) }); await pause(100); assert.equal(r.phone.lock.token, undefined); assert.ok(r.phone.lock.k);
 });
@@ -124,4 +164,5 @@ test("the whole way: phone, computer, mailbox and a pretend Apple", async (t) =>
   phone.stop(); // the app is closed; the button still works
   const res = await fetch(`http://127.0.0.1:${relay.port}/r/${phone.p.room}/tap`, { method: "POST", body: JSON.stringify({ id, data: lock({ do: "approve", n: "n1", x: "npm test" }, k, id, "up") }) }); assert.equal(res.status, 200);
   const r = unlock((await res.json()).data, k, id, "up-reply"); assert.equal(r.ok, true); assert.equal(did.length, 1); assert.equal(did[0].decision, "allow-once"); assert.equal(unlock(r.s, k, id, "down").p, "work");
+  const n = got.length; host.remove(host.phones()[0].id); await until(() => got.slice(n).some((b) => JSON.parse(b).aps.event === "end"), "gone from a phone that was removed");
 });
