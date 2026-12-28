@@ -2,6 +2,8 @@
 
 Chat with your OpenClaw agents from your phone.
 
+![Native on iPhone: your chats, an approval, an email ready to send, and agents with their scheduled tasks](./screenshots/screens.png)
+
 ## Set up
 
 1. On your iPhone, get the Native app: [testflight.apple.com/join/eEfVgmgx](https://testflight.apple.com/join/eEfVgmgx)
